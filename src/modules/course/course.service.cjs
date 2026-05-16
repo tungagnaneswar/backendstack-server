@@ -1,0 +1,71 @@
+'use strict';
+
+const prisma = require('../../config/prisma.cjs');
+
+// ── Queries ──────────────────────────────────────────────────────────────────
+
+const getCourses = async () => {
+  const courses = await prisma.courses.findMany({
+    orderBy: {
+      created_at: 'desc',
+    },
+  });
+  return courses;
+};
+
+const getCourseById = async (id) => {
+  const course = await prisma.courses.findUnique({
+    where: { id },
+  });
+  return course;
+};
+
+const createCourse = async (courseData) => {
+  const { title, description, price, thumbnail_url, duration_hours, level } = courseData;
+  const course = await prisma.courses.create({
+    data: {
+      title,
+      description,
+      price: price ?? 0,
+      thumbnail_url,
+      duration_hours,
+      level: level ?? 'beginner',
+    },
+  });
+  return course;
+};
+
+const updateCourse = async (id, courseData) => {
+  const allowed = ['title', 'description', 'price', 'thumbnail_url', 'duration_hours', 'level', 'is_published'];
+  const data = {};
+  for (const key of allowed) {
+    if (courseData[key] !== undefined) {
+      data[key] = courseData[key];
+    }
+  }
+
+  if (Object.keys(data).length === 0) throw new Error('No valid fields to update.');
+  
+  data.updated_at = new Date();
+
+  const course = await prisma.courses.update({
+    where: { id },
+    data,
+  });
+  return course;
+};
+
+const deleteCourse = async (id) => {
+  const course = await prisma.courses.delete({
+    where: { id },
+  });
+  return course;
+};
+
+module.exports = {
+  getCourses,
+  getCourseById,
+  createCourse,
+  updateCourse,
+  deleteCourse,
+};

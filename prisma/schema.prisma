@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "library"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model migrations {
+  id       Int      @id @default(dbgenerated("nextval('_migrations_id_seq'::regclass)"))
+  filename String   @unique
+  run_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("_migrations")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model courses {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title          String
+  description    String?
+  price          Decimal  @default(0) @db.Decimal(10, 2)
+  thumbnail_url  String?
+  duration_hours Decimal? @db.Decimal(5, 1)
+  level          String   @default("beginner")
+  is_published   Boolean  @default(false)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([is_published], map: "idx_courses_is_published")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model payments {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             Int
+  plan_id             String               @db.Uuid
+  razorpay_order_id   String               @unique
+  razorpay_payment_id String?              @unique
+  razorpay_signature  String?
+  amount_inr          Decimal              @db.Decimal(10, 2)
+  currency            String               @default("INR")
+  status              String               @default("created")
+  failure_reason      String?
+  metadata            Json?                @default("{}")
+  created_at          DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime             @default(now()) @db.Timestamptz(6)
+  subscription_plans  subscription_plans   @relation(fields: [plan_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users               users                @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_subscriptions  user_subscriptions[]
+
+  @@index([razorpay_order_id], map: "idx_payments_razorpay_order_id")
+  @@index([user_id], map: "idx_payments_user_id")
+}
+
+model subscription_plans {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String               @unique
+  display_name       String
+  description        String?
+  price_inr          Decimal              @db.Decimal(10, 2)
+  duration_days      Int
+  features           Json                 @default("[]")
+  is_active          Boolean              @default(true)
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
+  payments           payments[]
+  user_subscriptions user_subscriptions[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model user_subscriptions {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            Int
+  plan_id            String             @db.Uuid
+  payment_id         String?            @db.Uuid
+  status             String             @default("active")
+  started_at         DateTime           @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime           @db.Timestamptz(6)
+  cancelled_at       DateTime?          @db.Timestamptz(6)
+  created_at         DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime           @default(now()) @db.Timestamptz(6)
+  payments           payments?          @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  subscription_plans subscription_plans @relation(fields: [plan_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users              users              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, status], map: "idx_user_subscriptions_user_status")
+}
+
+model users {
+  id                 Int                  @id @default(autoincrement())
+  email              String               @unique @db.VarChar(255)
+  password           String               @db.VarChar(255)
+  name               String?              @db.VarChar(255)
+  role               String?              @default("user") @db.VarChar(50)
+  created_at         DateTime?            @default(now()) @db.Timestamptz(6)
+  payments           payments[]
+  user_subscriptions user_subscriptions[]
+}
