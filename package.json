@@ -5,7 +5,9 @@
   "main": "src/server.cjs",
   "scripts": {
     "dev:server": "node src/server.cjs",
-    "dev": "nodemon src/server.cjs"
+    "dev": "nodemon src/server.cjs",
+    "build": "prisma generate",
+    "postinstall": "prisma generate"
   },
   "keywords": [],
   "author": "",
