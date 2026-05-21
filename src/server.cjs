@@ -9,6 +9,8 @@ const authRoutes    = require('./modules/auth/auth.routes.cjs');
 const courseRoutes  = require('./modules/course/course.routes.cjs');
 const paymentRoutes = require('./modules/payment/payment.routes.cjs');
 const userRoutes    = require('./modules/user/user.routes.cjs');
+const resumeRoutes  = require('./modules/resume/suggestRoute.cjs');
+const interviewRoutes = require('./modules/interview/interview.routes.cjs');
 
 const errorMiddleware = require('./middlewares/error.middleware.cjs');
 const logger = require('./utils/logger.cjs');
@@ -55,6 +57,8 @@ app.use('/api/auth',     authRoutes);
 app.use('/api/courses',  courseRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/users',    userRoutes);
+app.use('/api/resume',   resumeRoutes);
+app.use('/api/interview', interviewRoutes);
 
 // Health check
 app.get('/', (req, res) => {
