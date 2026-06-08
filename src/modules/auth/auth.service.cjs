@@ -74,12 +74,32 @@ async function registerUser({ name, email, password }) {
   return createUser(email, passwordHash, name);
 }
 
-function generateToken(user) {
-  return jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
+function generateTokens(user) {
+  const payload = { id: user.id, email: user.email, role: user.role };
+  
+  const accessToken = jwt.sign(
+    payload,
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    { expiresIn: process.env.JWT_EXPIRES_IN || '15m' }
   );
+
+  const refreshTokenSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
+  const refreshToken = jwt.sign(
+    { ...payload, type: 'refresh' },
+    refreshTokenSecret,
+    { expiresIn: '7d' }
+  );
+
+  return { accessToken, refreshToken };
+}
+
+function verifyRefreshToken(token) {
+  const refreshTokenSecret = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET;
+  const decoded = jwt.verify(token, refreshTokenSecret);
+  if (decoded.type !== 'refresh') {
+    throw new Error('Invalid token type');
+  }
+  return decoded;
 }
 
 module.exports = {
@@ -87,5 +107,6 @@ module.exports = {
   getUserById,
   authenticateUser,
   registerUser,
-  generateToken,
+  generateTokens,
+  verifyRefreshToken,
 };
