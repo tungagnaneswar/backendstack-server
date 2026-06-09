@@ -9,16 +9,33 @@ const cookieOptions = {
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   path: '/',
 };
+const accessCookieOptions = {
+  httpOnly: true,
+  secure: isProd,
+  sameSite: isProd ? 'none' : 'lax',
+  maxAge: 15 * 60 * 1000, // 15 mins (match jwt expiry)
+  path: '/',
+};
+
+function setAuthCookies(res, accessToken, refreshToken) {
+  res.cookie('accessToken', accessToken, accessCookieOptions);
+  res.cookie('refreshToken', refreshToken, cookieOptions);
+}
+
+function clearAuthCookies(res) {
+  res.clearCookie('accessToken', accessCookieOptions);
+  res.clearCookie('refreshToken', cookieOptions);
+}
 
 async function login(req, res) {
   try {
     const { email, password } = req.body;
     const user = await authService.authenticateUser({ email, password });
-    const { accessToken, refreshToken } = authService.generateTokens(user);
+    const { accessToken, refreshToken } = await authService.generateTokens(user);
     
-    res.cookie('refreshToken', refreshToken, cookieOptions);
+    setAuthCookies(res, accessToken, refreshToken);
 
-    sendSuccess(res, { user: { id: user.id, email: user.email, name: user.name, role: user.role }, accessToken });
+    sendSuccess(res, { user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   } catch (error) {
     sendError(res, error.message, 401);
   }
@@ -28,11 +45,11 @@ async function register(req, res) {
   try {
     const { name, email, password } = req.body;
     const user = await authService.registerUser({ name, email, password });
-    const { accessToken, refreshToken } = authService.generateTokens(user);
+    const { accessToken, refreshToken } = await authService.generateTokens(user);
 
-    res.cookie('refreshToken', refreshToken, cookieOptions);
+    setAuthCookies(res, accessToken, refreshToken);
 
-    sendSuccess(res, { user: { id: user.id, email: user.email, name: user.name, role: user.role }, accessToken }, 201);
+    sendSuccess(res, { user: { id: user.id, email: user.email, name: user.name, role: user.role } }, 201);
   } catch (error) {
     sendError(res, error.message);
   }
@@ -46,19 +63,28 @@ async function refresh(req, res) {
     }
 
     const decoded = authService.verifyRefreshToken(token);
+    
+    const dbToken = await authService.findRefreshToken(token);
+    if (!dbToken) {
+      throw new Error('Refresh token not found in database or revoked');
+    }
+
     const user = await authService.getUserById(decoded.id);
     if (!user) {
       return sendError(res, 'User not found', 404);
     }
 
-    // Refresh Token Rotation: issue a new pair
-    const { accessToken, refreshToken } = authService.generateTokens(user);
-    res.cookie('refreshToken', refreshToken, cookieOptions);
+    await authService.revokeRefreshToken(token);
 
-    sendSuccess(res, { accessToken });
+    // Refresh Token Rotation: issue a new pair
+    const { accessToken, refreshToken } = await authService.generateTokens(user);
+    
+    setAuthCookies(res, accessToken, refreshToken);
+
+    sendSuccess(res, { success: true });
   } catch (error) {
     // If refresh fails (expired or invalid), clear the cookie to force logout
-    res.clearCookie('refreshToken', cookieOptions);
+    clearAuthCookies(res);
     sendError(res, 'Invalid or expired refresh token', 401);
   }
 }
@@ -76,7 +102,11 @@ async function me(req, res) {
 }
 
 async function logout(req, res) {
-  res.clearCookie('refreshToken', cookieOptions);
+  const token = req.cookies?.refreshToken;
+  if (token) {
+    await authService.revokeRefreshToken(token);
+  }
+  clearAuthCookies(res);
   sendSuccess(res, { message: 'Logged out successfully' });
 }
 

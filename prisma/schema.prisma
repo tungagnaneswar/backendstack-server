@@ -97,4 +97,16 @@ model users {
   created_at         DateTime?            @default(now()) @db.Timestamptz(6)
   payments           payments[]
   user_subscriptions user_subscriptions[]
+  user_tokens        user_tokens[]
+}
+
+model user_tokens {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       Int
+  refresh_token String   @unique
+  expires_at    DateTime @db.Timestamptz(6)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_user_tokens_user_id")
 }

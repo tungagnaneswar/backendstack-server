@@ -2,7 +2,13 @@
 
 const bcrypt = require('bcryptjs');
 const jwt    = require('jsonwebtoken');
+const crypto = require('crypto');
 const prisma = require('../../config/prisma.cjs');
+
+// Helper to hash refresh tokens before storing them
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 // ── Queries ──────────────────────────────────────────────────────────────────
 
@@ -74,7 +80,44 @@ async function registerUser({ name, email, password }) {
   return createUser(email, passwordHash, name);
 }
 
-function generateTokens(user) {
+async function storeRefreshToken(userId, refreshToken, expiresInDays = 7) {
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + expiresInDays);
+
+  const hashedToken = hashToken(refreshToken);
+
+  await prisma.user_tokens.create({
+    data: {
+      user_id: userId,
+      refresh_token: hashedToken,
+      expires_at: expiresAt,
+    },
+  });
+}
+
+async function revokeRefreshToken(refreshToken) {
+  const hashedToken = hashToken(refreshToken);
+  await prisma.user_tokens.delete({
+    where: { refresh_token: hashedToken },
+  }).catch(() => {
+    // Ignore if not found
+  });
+}
+
+async function findRefreshToken(refreshToken) {
+  const hashedToken = hashToken(refreshToken);
+  return prisma.user_tokens.findUnique({
+    where: { refresh_token: hashedToken },
+  });
+}
+
+async function cleanupExpiredTokens() {
+  await prisma.user_tokens.deleteMany({
+    where: { expires_at: { lt: new Date() } },
+  }).catch(() => {});
+}
+
+async function generateTokens(user) {
   const payload = { id: user.id, email: user.email, role: user.role };
   
   const accessToken = jwt.sign(
@@ -89,6 +132,11 @@ function generateTokens(user) {
     refreshTokenSecret,
     { expiresIn: '7d' }
   );
+
+  await storeRefreshToken(user.id, refreshToken, 7);
+  
+  // Cleanup expired tokens asynchronously without awaiting
+  cleanupExpiredTokens();
 
   return { accessToken, refreshToken };
 }
@@ -109,4 +157,6 @@ module.exports = {
   registerUser,
   generateTokens,
   verifyRefreshToken,
+  revokeRefreshToken,
+  findRefreshToken,
 };
