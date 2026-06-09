@@ -23,8 +23,11 @@ function setAuthCookies(res, accessToken, refreshToken) {
 }
 
 function clearAuthCookies(res) {
-  res.clearCookie('accessToken', accessCookieOptions);
-  res.clearCookie('refreshToken', cookieOptions);
+  const { maxAge: _accessMaxAge, ...accessClearOptions } = accessCookieOptions;
+  const { maxAge: _refreshMaxAge, ...refreshClearOptions } = cookieOptions;
+
+  res.clearCookie('accessToken', accessClearOptions);
+  res.clearCookie('refreshToken', refreshClearOptions);
 }
 
 async function login(req, res) {
