@@ -8,7 +8,8 @@ const cookieParser = require('cookie-parser');
 const authRoutes    = require('./modules/auth/auth.routes.cjs');
 const courseRoutes  = require('./modules/course/course.routes.cjs');
 const paymentRoutes = require('./modules/payment/payment.routes.cjs');
-const userRoutes    = require('./modules/user/user.routes.cjs');
+const userRoutes = require('./modules/user/user.routes.cjs');
+const profileRoutes = require('./modules/profile/profile.routes.cjs');
 const resumeRoutes  = require('./modules/resume/suggestRoute.cjs');
 const interviewRoutes = require('./modules/interview/interview.routes.cjs');
 
@@ -70,6 +71,7 @@ app.use('/api/auth',     authRoutes);
 app.use('/api/courses',  courseRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/users',    userRoutes);
+app.use('/api/profile',  profileRoutes);
 app.use('/api/resume',   resumeRoutes);
 app.use('/api/interview', interviewRoutes);
 

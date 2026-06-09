@@ -98,6 +98,7 @@ model users {
   payments           payments[]
   user_subscriptions user_subscriptions[]
   user_tokens        user_tokens[]
+  user_profile       user_profile?
 }
 
 model user_tokens {
@@ -109,4 +110,19 @@ model user_tokens {
   users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id], map: "idx_user_tokens_user_id")
+}
+
+model user_profile {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       Int      @unique
+  phone         String?  @db.VarChar(20)
+  bio           String?
+  avatar_url    String?
+  preferences   Json     @default("{\"autoPlay\":true,\"codeExplain\":true,\"darkMode\":false,\"compactView\":false}")
+  notifications Json     @default("{\"courseUpdates\":true,\"discussions\":false,\"achievements\":true,\"weeklyDigest\":true}")
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+  users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "idx_user_profile_user_id")
 }
