@@ -21,7 +21,7 @@ VALUES
     'Access to all basic courses',
     499.00,
     30,
-    '["Access to 50+ basic courses", "HD video quality", "Certificate of completion", "Email support"]'
+    '["Access to 50+ basic courses", "HD video quality", "Practical project reviews", "Email support"]'
   ),
   (
     'pro',
@@ -29,7 +29,7 @@ VALUES
     'Full access with mentorship',
     999.00,
     30,
-    '["Access to 200+ courses", "HD video quality", "Certificate of completion", "Priority email support", "1 mentorship session/month", "Downloadable resources"]'
+    '["Access to 200+ courses", "HD video quality", "Practical project reviews", "Priority email support", "1 mentorship session/month", "Downloadable resources"]'
   ),
   (
     'elite',
@@ -37,6 +37,6 @@ VALUES
     'Unlimited access + live sessions',
     1999.00,
     30,
-    '["Unlimited course access", "4K video quality", "Certificate of completion", "24/7 priority support", "4 mentorship sessions/month", "Live Q&A sessions", "Offline downloads", "Early access to new courses"]'
+    '["Unlimited course access", "4K video quality", "Practical project reviews", "24/7 priority support", "4 mentorship sessions/month", "Live Q&A sessions", "Offline downloads", "Early access to new courses"]'
   )
 ON CONFLICT (name) DO NOTHING;
