@@ -18,7 +18,7 @@ If a CDN, load balancer or container network sits in front, review the addresses
 
 Keep the existing database and signing secrets in your deployment environment. These are additional settings for the respective services. Replace every occurrence of `backendstack.example` with your verified hostname.
 
-**Express** in `gnanadhan-server`
+**Express** in `backendstack-server`
 
 ```dotenv
 NODE_ENV=production
@@ -29,7 +29,7 @@ CLIENT_URL=https://backendstack.example
 
 Run `node src/server.cjs` under your service manager. Proxy mode binds Express to 127.0.0.1 and trusts exactly one local hop. NGINX replaces forwarded addresses before Express reads them. The existing application authentication, authorization and webhook signature checks still apply.
 
-**Next.js** in `gnanadhan-client`
+**Next.js** in `backendstack-client`
 
 ```dotenv
 BEHIND_NGINX=true
@@ -45,7 +45,7 @@ For ordinary local development leave `BEHIND_NGINX` unset or false in both apps 
 
 1. Point DNS at the host and provision a certificate for the chosen hostname. The sample uses the Let's Encrypt directory layout. DNS validation works before the HTTPS server starts. Configure automated renewal and a successful renewal hook to test and reload NGINX.
 2. Back up the active configuration. Check that `/etc/nginx/conf.d/*.conf` is included once inside `http {}`. Resolve any existing default listeners on 80 and 443 before installing this dedicated-host configuration. Never commit private keys.
-3. From `gnanadhan-server`, edit the hostname and paths in a deployment copy, then validate before reloading.
+3. From `backendstack-server`, edit the hostname and paths in a deployment copy, then validate before reloading.
 
 ```sh
 cp deploy/nginx/backendstack.conf ./backendstack.conf.staged
@@ -95,7 +95,7 @@ Edit rates in `limit_req_zone` and bursts in the corresponding `location`. When 
 
 ## Repeatable local checks
 
-Run from `gnanadhan-server` with Node 22+, project dependencies, NGINX and OpenSSL available. Set `NGINX_BIN` and `OPENSSL_BIN` to absolute executable paths if needed.
+Run from `backendstack-server` with Node 22+, project dependencies, NGINX and OpenSSL available. Set `NGINX_BIN` and `OPENSSL_BIN` to absolute executable paths if needed.
 
 ```sh
 npm test

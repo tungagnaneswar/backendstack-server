@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
-const client = path.resolve(__dirname, '../../../gnanadhan-client');
+const client = path.resolve(process.env.CLIENT_PROJECT_DIR || path.join(__dirname, '../../../backendstack-client'));
 require(require.resolve('tsx/cjs', { paths: [client] }));
 const data = name => require(path.join(client, 'src', name));
 

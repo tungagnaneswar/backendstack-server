@@ -1,7 +1,7 @@
 {
-  "name": "gnanadhan-server",
+  "name": "backendstack-server",
   "version": "1.0.0",
-  "description": "Backend server for Gnanadhan learning platform",
+  "description": "API for the BackendStack Java backend community",
   "main": "src/server.cjs",
   "scripts": {
     "test": "node --test tests/*.test.cjs",

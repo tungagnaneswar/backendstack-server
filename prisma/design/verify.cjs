@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { readFileSync } = require('node:fs');
 
-const client = path.resolve(__dirname, '../../../gnanadhan-client');
+const client = path.resolve(process.env.CLIENT_PROJECT_DIR || path.join(__dirname, '../../../backendstack-client'));
 const fromClient = name => require(require.resolve(name, { paths: [client] }));
 const { loadCatalog } = require('./catalog-seed.cjs');
 const { PGlite } = fromClient('@electric-sql/pglite');

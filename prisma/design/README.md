@@ -4,8 +4,10 @@ The Java Backend Community uses one PostgreSQL database. [The Prisma schema](../
 
 ## Getting started
 
-- Start Express in `gnanadhan-server` with `npm run dev`. Its `DATABASE_URL` stays on the server.
-- Start Next.js in `gnanadhan-client` with `npm run dev`. Set `API_URL` to the server-reachable Express origin when needed. The server components otherwise use `NEXT_PUBLIC_API_URL` or `http://localhost:5000/api`. Both an origin and a URL ending in `/api` are supported.
+The importer and offline checks look for the sibling folder `backendstack-client`. Set `CLIENT_PROJECT_DIR` to the absolute client folder when the repositories are checked out separately.
+
+- Start Express in `backendstack-server` with `npm run dev`. Its `DATABASE_URL` stays on the server.
+- Start Next.js in `backendstack-client` with `npm run dev`. Set `API_URL` to the server-reachable Express origin when needed. The server components otherwise use `NEXT_PUBLIC_API_URL` or `http://localhost:5000/api`. Both an origin and a URL ending in `/api` are supported.
 - Public read routes under `/api/catalog` include `courses`, `courses/:course/:lesson`, `tracks`, `practice`, `practice/:track/:id`, `articles`, `articles/:slug`, `jobs`, `resources`, `voice-questions` and `interview-questions`. Prices come from the existing `/api/payments/plans` endpoint. Missing details return HTTP 404. Query errors return HTTP 503. Pages do not switch to bundled fixtures.
 - The public practice detail API intentionally includes the published teaching solution, examples and browser test cases. Never place confidential grading tests there.
 - Signed-in progress, personal drafts, solved problems, job saves, resource pins, account preferences and completed practice reports use PostgreSQL. Guests keep their local work. The editor and practice runner still execute in the browser.
@@ -127,7 +129,7 @@ The diagram reflects the current billing cardinality. For the optional stricter 
 
 ## Verification and rollout
 
-Run these commands in `gnanadhan-server` with both projects' dependencies installed.
+Run these commands in `backendstack-server` with both projects' dependencies installed.
 
 ```powershell
 .\node_modules\.bin\prisma.cmd validate
