@@ -2,18 +2,14 @@
 
 const { sendError } = require('../utils/response.cjs');
 
-/**
- * Middleware that allows access only to users with role = 'admin'.
- * Must be used AFTER authMiddleware (which sets req.user).
- */
-function adminMiddleware(req, res, next) {
-  if (!req.user) {
-    return sendError(res, 'Authentication required.', 401);
-  }
-  if (req.user.role !== 'admin') {
-    return sendError(res, 'Access denied. Admins only.', 403);
-  }
-  next();
+// Use after authentication. Payment reports retain their existing admin-only policy.
+function allowRoles(...roles) {
+  return function checkRole(req, res, next) {
+    if (!req.user) return sendError(res, 'Authentication required.', 401);
+    if (!roles.includes(req.user.role)) return sendError(res, 'Access denied. Admins only.', 403);
+    return next();
+  };
 }
 
-module.exports = adminMiddleware;
+module.exports = allowRoles('admin');
+module.exports.requireAdmin = allowRoles('admin', 'superadmin');

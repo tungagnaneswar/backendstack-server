@@ -4,8 +4,10 @@ dotenv.config();
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const { configureProxy } = require('./config/proxy.cjs');
 
 const authRoutes    = require('./modules/auth/auth.routes.cjs');
+const catalogRoutes = require('./modules/catalog/catalog.routes.cjs');
 const courseRoutes  = require('./modules/course/course.routes.cjs');
 const paymentRoutes = require('./modules/payment/payment.routes.cjs');
 const userRoutes = require('./modules/user/user.routes.cjs');
@@ -26,6 +28,8 @@ if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const listenHost = configureProxy(app, process.env.BEHIND_NGINX);
+app.disable('x-powered-by');
 
 // CORS
 const allowedOrigins = process.env.CLIENT_URL 
@@ -69,6 +73,8 @@ app.use(cookieParser());
 
 // Routes
 app.use('/api/auth',     authRoutes);
+app.use('/api/learning', require('./modules/learning/learning.routes.cjs').routes(require('./config/db.cjs')));
+app.use('/api/catalog',  catalogRoutes);
 app.use('/api/courses',  courseRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/users',    userRoutes);
@@ -79,13 +85,13 @@ app.use('/api/support',   supportRoutes);
 
 // Health check
 app.get('/', (req, res) => {
-  res.json({ message: 'Welcome to Gnanadhan API', status: 'ok' });
+  res.json({ message: 'Welcome to the BackendStack API', status: 'ok' });
 });
 
 // Error handling
 app.use(errorMiddleware);
 
 // Start
-app.listen(PORT, () => {
+app.listen(PORT, listenHost, () => {
   logger.info(`Server is running on port ${PORT}`);
 });

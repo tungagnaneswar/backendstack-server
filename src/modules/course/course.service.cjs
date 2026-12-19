@@ -6,6 +6,7 @@ const prisma = require('../../config/prisma.cjs');
 
 const getCourses = async () => {
   const courses = await prisma.courses.findMany({
+    where: { is_published: true },
     orderBy: {
       created_at: 'desc',
     },
@@ -15,7 +16,7 @@ const getCourses = async () => {
 
 const getCourseById = async (id) => {
   const course = await prisma.courses.findUnique({
-    where: { id },
+    where: { id, is_published: true },
   });
   return course;
 };

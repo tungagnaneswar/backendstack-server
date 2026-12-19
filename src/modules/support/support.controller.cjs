@@ -50,7 +50,7 @@ function sanitizeInput(str) {
  */
 async function submitGiftCard(req, res) {
   try {
-    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const clientIp = req.ip;
     
     // Check rate limit
     if (isRateLimited(clientIp)) {
@@ -96,7 +96,7 @@ async function submitGiftCard(req, res) {
 
     return sendSuccess(res, {
       id: saved.id,
-      message: 'Gift card received with heartfelt gratitude! Thank you for supporting free education at Gnanadhan.',
+      message: 'Gift card received with heartfelt gratitude! Thank you for supporting free education at BackendStack.',
       createdAt: saved.created_at
     }, 201);
   } catch (error) {
@@ -216,7 +216,7 @@ async function submitFeedback(req, res) {
 
     return sendSuccess(res, {
       id: result.rows[0].id,
-      message: 'Feedback received successfully. Thank you for helping Gnanadhan grow!'
+      message: 'Feedback received successfully. Thank you for helping BackendStack grow!'
     }, 201);
   } catch (error) {
     logger.error('Error submitting feedback:', error);

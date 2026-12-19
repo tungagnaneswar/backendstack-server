@@ -9,13 +9,18 @@ function authMiddleware(req, res, next) {
     return sendError(res, 'Authorization denied. No token provided.', 401);
   }
 
+  if (!process.env.JWT_SECRET) return sendError(res, 'Authentication unavailable.', 503);
+
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (!decoded.id || decoded.type === 'refresh' || !decoded.exp) {
+      return sendError(res, 'Invalid access token.', 401);
+    }
     req.user = decoded;
-    next();
   } catch (error) {
-    sendError(res, 'Invalid token.', 401);
+    return sendError(res, 'Invalid token.', 401);
   }
+  return next();
 }
 
 module.exports = authMiddleware;

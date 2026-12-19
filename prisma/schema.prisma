@@ -1,5 +1,5 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
   engineType = "library"
 }
 
@@ -18,22 +18,27 @@ model migrations {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model courses {
-  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalog        course_catalog?
+  lessons        lessons[]
+  quizzes        quizzes[]
+  uploaded_files uploaded_files[]
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title          String
   description    String?
-  price          Decimal  @default(0) @db.Decimal(10, 2)
+  price          Decimal          @default(0) @db.Decimal(10, 2)
   thumbnail_url  String?
-  duration_hours Decimal? @db.Decimal(5, 1)
-  level          String   @default("beginner")
-  is_published   Boolean  @default(false)
-  created_at     DateTime @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+  duration_hours Decimal?         @db.Decimal(5, 1)
+  level          String           @default("beginner")
+  is_published   Boolean          @default(false)
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
 
   @@index([is_published], map: "idx_courses_is_published")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model payments {
+  payment_events      payment_events[]
   id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   user_id             Int
   plan_id             String               @db.Uuid
@@ -90,6 +95,17 @@ model user_subscriptions {
 }
 
 model users {
+  lesson_completions lesson_completions[]
+  user_badges        user_badges[]
+  practice_drafts    practice_drafts[]
+  practice_solves    practice_solves[]
+  practice_attempts  practice_attempts[]
+  interview_sessions interview_sessions[]
+  quiz_attempts      quiz_attempts[]
+  saved_jobs         saved_jobs[]
+  pinned_resources   pinned_resources[]
+  uploaded_files     uploaded_files[]
+  admin_audit_log    admin_audit_log[]
   id                 Int                  @id @default(autoincrement())
   email              String               @unique @db.VarChar(255)
   password           String               @db.VarChar(255)
@@ -126,4 +142,503 @@ model user_profile {
   users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id], map: "idx_user_profile_user_id")
+}
+
+// Learning and dashboard
+
+/// Maps a public course URL to the existing UUID without changing legacy course reads.
+model course_catalog {
+  course_id   String   @id @db.Uuid
+  course      courses  @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  slug        String   @unique
+  position    Int
+  level_label String?
+  icon        String?
+  tags        String[] @default([])
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+model lessons {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  course_id    String               @db.Uuid
+  course       courses              @relation(fields: [course_id], references: [id], onDelete: Restrict)
+  slug         String
+  position     Int
+  title        String
+  description  String
+  category     String
+  author       String
+  read_time    String
+  keywords     String[]             @default([])
+  published_at DateTime?            @db.Timestamptz(6)
+  is_published Boolean              @default(false)
+  created_at   DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
+  sections     lesson_sections[]
+  completions  lesson_completions[]
+
+  @@unique([course_id, slug])
+  @@unique([course_id, position])
+}
+
+model lesson_sections {
+  lesson_id String  @db.Uuid
+  lesson    lessons @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
+  anchor    String
+  position  Int
+  title     String
+  content   String
+
+  @@id([lesson_id, anchor])
+  @@unique([lesson_id, position])
+}
+
+/// One row per completion. Derive XP, streaks and resume progress from these facts.
+model lesson_completions {
+  user_id      Int
+  user         users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  lesson_id    String   @db.Uuid
+  lesson       lessons  @relation(fields: [lesson_id], references: [id], onDelete: Restrict)
+  completed_at DateTime @default(now()) @db.Timestamptz(6)
+  xp           Int      @default(50)
+
+  @@id([user_id, lesson_id])
+  @@index([user_id, completed_at(sort: Desc)])
+  @@index([lesson_id])
+}
+
+model badges {
+  code        String        @id
+  title       String
+  description String
+  awards      user_badges[]
+}
+
+model user_badges {
+  user_id    Int
+  user       users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  badge_code String
+  badge      badges   @relation(fields: [badge_code], references: [code], onDelete: Restrict)
+  awarded_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([user_id, badge_code])
+  @@index([badge_code])
+}
+
+// Practice. Catalog IDs match the existing TypeScript registry and local drafts.
+
+model practice_tracks {
+  slug     String              @id
+  label    String              @unique
+  position Int                 @unique
+  problems practice_problems[]
+}
+
+/// Company identifies the public scenario inspiration, not a verified interview.
+model practice_problems {
+  id           String             @id
+  track_slug   String
+  track        practice_tracks    @relation(fields: [track_slug], references: [slug], onDelete: Restrict)
+  position     Int
+  company      String
+  company_url  String
+  resource_url String
+  topics       String[]
+  is_published Boolean            @default(false)
+  created_at   DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  versions     problem_versions[]
+  drafts       practice_drafts[]
+  solves       practice_solves[]
+
+  @@unique([track_slug, position])
+  @@index([company])
+  @@index([topics], type: Gin)
+}
+
+/// Publish a new revision when the contract, starter or tests change. Never edit published revisions in place.
+model problem_versions {
+  problem_id      String
+  problem         practice_problems   @relation(fields: [problem_id], references: [id], onDelete: Restrict)
+  revision        Int
+  title           String
+  difficulty      String
+  kind            String
+  task            String
+  description     String
+  examples        Json
+  constraints     String[]
+  hints           String[]
+  starter         String
+  solution        String
+  reference_code  String?
+  review_criteria String[]            @default([])
+  published_at    DateTime?           @db.Timestamptz(6)
+  created_at      DateTime            @default(now()) @db.Timestamptz(6)
+  cases           practice_cases[]
+  attempts        practice_attempts[]
+
+  @@id([problem_id, revision])
+  @@index([problem_id, published_at(sort: Desc)])
+}
+
+/// Cases 1 and 2 run on examples. Submit includes all cases. Java expressions and SQL fixtures are staff-authored.
+model practice_cases {
+  problem_id String
+  revision   Int
+  version    problem_versions        @relation(fields: [problem_id, revision], references: [problem_id, revision], onDelete: Restrict)
+  position   Int
+  name       String
+  input      String
+  expected   Json
+  results    practice_case_results[]
+
+  @@id([problem_id, revision, position])
+}
+
+/// Use the lock version to avoid silently overwriting another tab's edits.
+model practice_drafts {
+  user_id      Int
+  user         users             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  problem_id   String
+  problem      practice_problems @relation(fields: [problem_id], references: [id], onDelete: Restrict)
+  code         String
+  lock_version Int               @default(1)
+  updated_at   DateTime          @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@id([user_id, problem_id])
+  @@index([problem_id])
+}
+
+/// Personal checklist only. A browser submission is never a verified grade.
+model practice_solves {
+  user_id    Int
+  user       users             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  problem_id String
+  problem    practice_problems @relation(fields: [problem_id], references: [id], onDelete: Restrict)
+  source     String
+  solved_at  DateTime          @default(now()) @db.Timestamptz(6)
+
+  @@id([user_id, problem_id])
+  @@index([problem_id])
+}
+
+/// Optional client-reported outcomes. Keep raw source and console output out of analytics.
+model practice_attempts {
+  id          String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     Int
+  user        users                   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  request_id  String                  @db.Uuid
+  problem_id  String
+  revision    Int
+  version     problem_versions        @relation(fields: [problem_id, revision], references: [problem_id, revision], onDelete: Restrict)
+  mode        String
+  outcome     String
+  duration_ms Int?
+  created_at  DateTime                @default(now()) @db.Timestamptz(6)
+  results     practice_case_results[]
+
+  @@unique([user_id, request_id])
+  @@unique([id, problem_id, revision])
+  @@index([problem_id, revision])
+  @@index([user_id, problem_id, created_at(sort: Desc)])
+}
+
+/// Both foreign keys must point to the same problem revision.
+model practice_case_results {
+  attempt_id String            @db.Uuid
+  problem_id String
+  revision   Int
+  position   Int
+  attempt    practice_attempts @relation(fields: [attempt_id, problem_id, revision], references: [id, problem_id, revision], onDelete: Cascade)
+  test       practice_cases    @relation(fields: [problem_id, revision, position], references: [problem_id, revision, position], onDelete: Restrict)
+  status     String
+
+  @@id([attempt_id, position])
+  @@index([problem_id, revision, position])
+}
+
+// Interview reader, opt-in mock sessions and quizzes
+
+model interview_questions {
+  voice_points String[] @default([])
+  position     Int      @default(1)
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category     String
+  question     String
+  answer       String
+  example      String?
+  is_published Boolean  @default(false)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([category, is_published])
+}
+
+/// Only save a session when the learner opts in. No raw recordings.
+model interview_sessions {
+  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    Int
+  user       users             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role       String
+  industry   String?
+  difficulty String?
+  mode       String
+  started_at DateTime          @default(now()) @db.Timestamptz(6)
+  ended_at   DateTime?         @db.Timestamptz(6)
+  turns      interview_turns[]
+
+  @@index([user_id, started_at(sort: Desc)])
+}
+
+/// Retain the exact question asked and distinguish generated and fallback evaluations.
+model interview_turns {
+  session_id String             @db.Uuid
+  session    interview_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  position   Int
+  question   String
+  answer     String?
+  score      Int?
+  feedback   String?
+  source     String
+
+  @@id([session_id, position])
+}
+
+/// Reserved for the current quiz placeholder. One correct option per question.
+model quizzes {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  course_id    String?          @db.Uuid
+  course       courses?         @relation(fields: [course_id], references: [id], onDelete: Restrict)
+  title        String
+  is_published Boolean          @default(false)
+  created_at   DateTime         @default(now()) @db.Timestamptz(6)
+  questions    quiz_questions[]
+  attempts     quiz_attempts[]
+
+  @@index([course_id, is_published])
+}
+
+/// Option indexes are zero-based. Keep the answer key out of learner-facing responses.
+model quiz_questions {
+  quiz_id       String         @db.Uuid
+  quiz          quizzes        @relation(fields: [quiz_id], references: [id], onDelete: Restrict)
+  position      Int
+  prompt        String
+  options       String[]
+  correct_index Int
+  explanation   String?
+  answers       quiz_answers[]
+
+  @@id([quiz_id, position])
+}
+
+model quiz_attempts {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      Int
+  user         users          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  quiz_id      String         @db.Uuid
+  quiz         quizzes        @relation(fields: [quiz_id], references: [id], onDelete: Restrict)
+  started_at   DateTime       @default(now()) @db.Timestamptz(6)
+  submitted_at DateTime?      @db.Timestamptz(6)
+  answers      quiz_answers[]
+
+  @@unique([id, quiz_id])
+  @@index([user_id, started_at(sort: Desc)])
+  @@index([quiz_id])
+}
+
+model quiz_answers {
+  attempt_id     String         @db.Uuid
+  quiz_id        String         @db.Uuid
+  position       Int
+  attempt        quiz_attempts  @relation(fields: [attempt_id, quiz_id], references: [id, quiz_id], onDelete: Cascade)
+  question       quiz_questions @relation(fields: [quiz_id, position], references: [quiz_id, position], onDelete: Restrict)
+  selected_index Int
+
+  @@id([attempt_id, position])
+  @@index([quiz_id, position])
+}
+
+// Editorial content, curated jobs and resource library
+
+/// Ordered typed article blocks and byline snapshots follow the client Article contract.
+model articles {
+  position     Int       @default(1)
+  slug         String    @id
+  title        String
+  excerpt      String
+  author       Json
+  read_time    String
+  cover_image  String?
+  cover_theme  String
+  tags         String[]  @default([])
+  sections     Json
+  metadata     Json      @default("{}")
+  published_at DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([published_at(sort: Desc)])
+  @@index([tags], type: Gin)
+}
+
+model jobs {
+  id            String       @id
+  title         String
+  company       String
+  company_logo  String?
+  company_color String?
+  location      String
+  type          String
+  experience    String
+  salary        String?
+  batch         String?
+  source        String
+  source_url    String
+  posted_at     DateTime?    @db.Timestamptz(6)
+  deadline      DateTime?    @db.Timestamptz(6)
+  tags          String[]     @default([])
+  description   String
+  requirements  String[]
+  verified      Boolean      @default(false)
+  featured      Boolean      @default(false)
+  is_published  Boolean      @default(false)
+  created_at    DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  saved_by      saved_jobs[]
+
+  @@index([is_published, featured, posted_at(sort: Desc)])
+  @@index([tags], type: Gin)
+}
+
+model saved_jobs {
+  user_id    Int
+  user       users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_id     String
+  job        jobs     @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([user_id, job_id])
+  @@index([job_id])
+}
+
+model resources {
+  position     Int                @default(1)
+  id           String             @id
+  title        String
+  url          String
+  category     String
+  description  String
+  tags         String[]           @default([])
+  pricing      String
+  is_published Boolean            @default(false)
+  created_at   DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  pins         pinned_resources[]
+
+  @@index([category, is_published])
+  @@index([tags], type: Gin)
+}
+
+model pinned_resources {
+  user_id     Int
+  user        users     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  resource_id String
+  resource    resources @relation(fields: [resource_id], references: [id], onDelete: Cascade)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@id([user_id, resource_id])
+  @@index([resource_id])
+}
+
+// Public forms, private administration and payment event deduplication
+
+/// The existing support controller also accesses this table using node-postgres.
+model support_feedback {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email      String?   @db.VarChar(255)
+  feedback   String
+  category   String?   @default("general") @db.VarChar(50)
+  status     String?   @default("new") @db.VarChar(50)
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_support_feedback_created")
+}
+
+/// Legacy highly sensitive claim code. Restrict access and migrate the writer to protected storage before rollout.
+model support_gift_cards {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String    @db.VarChar(100)
+  amount      Decimal?  @db.Decimal(10, 2)
+  donor_email String?   @db.VarChar(255)
+  donor_name  String?   @db.VarChar(255)
+  note        String?
+  status      String?   @default("pending") @db.VarChar(50)
+  ip_address  String?   @db.VarChar(100)
+  user_agent  String?
+  redeemed_at DateTime? @db.Timestamptz(6)
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime? @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([status], map: "idx_support_gift_cards_status")
+  @@index([created_at(sort: Desc)], map: "idx_support_gift_cards_created")
+}
+
+model contact_messages {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  first_name  String
+  last_name   String?
+  email       String   @db.VarChar(255)
+  institution String?
+  message     String
+  status      String   @default("new")
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([status, created_at(sort: Desc)])
+}
+
+/// Store object metadata, never file bytes or expiring signed URLs.
+model uploaded_files {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_id     Int?
+  owner        users?   @relation(fields: [owner_id], references: [id], onDelete: SetNull)
+  course_id    String?  @db.Uuid
+  course       courses? @relation(fields: [course_id], references: [id], onDelete: SetNull)
+  bucket       String
+  object_key   String
+  content_type String
+  size_bytes   BigInt
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([bucket, object_key])
+  @@index([owner_id])
+  @@index([course_id])
+}
+
+/// Append an action and stable target identifier, never a snapshot containing private data.
+model admin_audit_log {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actor_id    Int?
+  actor       users?   @relation(fields: [actor_id], references: [id], onDelete: SetNull)
+  action      String
+  target_type String
+  target_id   String
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([actor_id, created_at(sort: Desc)])
+  @@index([target_type, target_id, created_at(sort: Desc)])
+}
+
+/// Reserve the provider event ID after verification, in the transaction applying its effect.
+model payment_events {
+  event_id     String    @id
+  payment_id   String?   @db.Uuid
+  payment      payments? @relation(fields: [payment_id], references: [id], onDelete: Restrict)
+  event_type   String
+  received_at  DateTime  @default(now()) @db.Timestamptz(6)
+  processed_at DateTime? @db.Timestamptz(6)
+
+  @@index([payment_id, received_at])
 }

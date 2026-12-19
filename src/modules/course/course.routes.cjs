@@ -9,10 +9,12 @@ const {
 } = require('./course.controller.cjs');
 const authenticateToken = require('../../middlewares/auth.middleware.cjs');
 
+const { requireAdmin } = require('../../middlewares/admin.middleware.cjs');
+
 router.get('/', getCourses);
 router.get('/:id', getCourseById);
-router.post('/', authenticateToken, createCourse);
-router.put('/:id', authenticateToken, updateCourse);
-router.delete('/:id', authenticateToken, deleteCourse);
+router.post('/', authenticateToken, requireAdmin, createCourse);
+router.put('/:id', authenticateToken, requireAdmin, updateCourse);
+router.delete('/:id', authenticateToken, requireAdmin, deleteCourse);
 
 module.exports = router;

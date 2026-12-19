@@ -4,6 +4,7 @@
   "description": "Backend server for Gnanadhan learning platform",
   "main": "src/server.cjs",
   "scripts": {
+    "test": "node --test tests/*.test.cjs",
     "dev:server": "node src/server.cjs",
     "dev": "nodemon src/server.cjs",
     "build": "prisma generate",

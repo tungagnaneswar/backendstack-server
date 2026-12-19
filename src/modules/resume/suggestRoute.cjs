@@ -17,6 +17,14 @@ const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW = 60000; // 1 minute
 const RATE_LIMIT_MAX = 20; // max requests per window
 
+// Behind NGINX each visitor has a distinct IP. Release inactive entries.
+setInterval(() => {
+  const cutoff = Date.now() - RATE_LIMIT_WINDOW;
+  for (const [ip, entry] of rateLimitMap) {
+    if (entry.start < cutoff) rateLimitMap.delete(ip);
+  }
+}, RATE_LIMIT_WINDOW).unref();
+
 function checkRateLimit(ip) {
   const now = Date.now();
   const entry = rateLimitMap.get(ip) || { count: 0, start: now };
@@ -60,8 +68,7 @@ function buildPrompt(body) {
 router.post("/suggest", async (req, res) => {
   try {
     // Rate limiting
-    const clientIp = req.ip || req.connection.remoteAddress;
-    if (!checkRateLimit(clientIp)) {
+    if (!checkRateLimit(req.ip)) {
       return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
     }
 
