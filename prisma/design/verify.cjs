@@ -192,6 +192,7 @@ async function verify() {
     await db.exec(read('04-voice-prompts.sql'));
     await db.exec(read('04-voice-prompts.sql'));
     await checkCatalog(db);
+    await db.exec(read('05-access.sql'));
     await require('./check-learning.cjs').checkLearning(db);
     await checkRules(db, lesson);
   } finally {

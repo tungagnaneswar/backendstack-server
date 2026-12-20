@@ -12,28 +12,14 @@ test('login cookies allow an admin request, refresh and logout', async t => {
   const password = randomBytes(20).toString('hex');
   const user = { id: 7, email: 'admin@example.test', name: 'Test', role: 'admin' };
   const hash = await bcrypt.hash(password, 4);
-  const tokens = new Map();
-  // Run the real auth service against an in-memory user and token store.
-  require.cache[require.resolve('../src/config/prisma.cjs')] = { exports: {
-    users: {
-      async findUnique({ where }) {
-        if (where.id === user.id) return user;
-        if (where.email === user.email) return { ...user, password: hash };
-        return null;
-      },
-    },
-    user_tokens: {
-      async create({ data }) { tokens.set(data.refresh_token, data); },
-      async findUnique({ where }) { return tokens.get(where.refresh_token); },
-      async delete({ where }) { tokens.delete(where.refresh_token); },
-      async deleteMany() {},
-    },
-  } };
+  const { db } = await require('./security-db.cjs').fixture(t);
+  await db.query("INSERT INTO users(id,email,name,password,role,permissions) VALUES (7,$1,$2,$3,'admin','{users}')",[user.email,user.name,hash]);
+  const count = async () => (await db.query('SELECT id FROM user_tokens')).rows.length;
   const app = express();
   app.use(express.json(), cookieParser());
   app.use('/auth', require('../src/modules/auth/auth.routes.cjs'));
   app.get('/admin', require('../src/middlewares/auth.middleware.cjs'),
-    require('../src/middlewares/admin.middleware.cjs').requireAdmin, (req, res) => res.sendStatus(204));
+    require('../src/middlewares/admin.middleware.cjs').requirePermission('users'), (req, res) => res.sendStatus(204));
   const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
@@ -43,7 +29,10 @@ test('login cookies allow an admin request, refresh and logout', async t => {
     body: JSON.stringify({ email: user.email, password }),
   });
   assert.equal(login.status, 200);
-  assert.deepEqual((await login.json()).data.user, user);
+  const profile = (await login.json()).data.user;
+  assert.equal(profile.role, 'admin');
+  assert.deepEqual(profile.permissions, ['users']);
+  assert.equal(profile.password, undefined);
   function sessionHeaders(response) {
     const cookies = response.headers.getSetCookie();
     for (const name of ['accessToken', 'refreshToken']) {
@@ -57,10 +46,16 @@ test('login cookies allow an admin request, refresh and logout', async t => {
   assert.equal(refresh.status, 200);
   const refreshed = sessionHeaders(refresh);
   const me = await fetch(base + '/auth/me', { headers: refreshed });
-  assert.deepEqual((await me.json()).data, user);
-  assert.equal(tokens.size, 1);
+  assert.deepEqual((await me.json()).data, profile);
+  assert.equal((await fetch(base+'/auth/refresh',{method:'POST',headers})).status,401);
+  assert.equal(await count(), 1);
   const logout = await fetch(base + '/auth/logout', { method: 'POST', headers: refreshed });
   assert.equal(logout.status, 200);
-  assert.equal(tokens.size, 0);
+  assert.equal(await count(), 0);
+  assert.equal((await fetch(base+'/admin',{headers:refreshed})).status,401);
+  const registration = await fetch(base+'/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:'new@example.test',password,name:'New User',role:'superadmin',permissions:['billing']})});
+  assert.equal(registration.status,201);
+  assert.equal((await registration.json()).data.user.role,'user');
   assert.ok(logout.headers.getSetCookie().some(cookie => cookie.startsWith('accessToken=;')));
 });

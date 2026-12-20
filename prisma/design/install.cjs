@@ -2,7 +2,7 @@
 require('dotenv').config({ quiet: true });
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const pool = require('../../src/config/db.cjs');
+const pool = require('../../src/config/migrations.cjs');
 const { buildCatalog, loadCatalog } = require('./catalog-seed.cjs');
 
 const key = 'backendstack-01-modules-and-catalog';

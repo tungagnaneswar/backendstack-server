@@ -1,4 +1,5 @@
 'use strict';
+const { scopedPrisma } = require('../../config/session.cjs');
 
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
@@ -45,8 +46,8 @@ async function getPlans() {
 /**
  * Fetch a single plan by id.
  */
-async function getPlanById(planId) {
-  return await prisma.subscription_plans.findFirst({
+async function getPlanById(planId, db = prisma) {
+  return await db.subscription_plans.findFirst({
     where: { id: planId, is_active: true },
     select: {
       id: true,
@@ -88,7 +89,7 @@ async function createOrder({ userId, planId }) {
   });
 
   // 3. Persist payment record (status = 'created')
-  const payment = await prisma.payments.create({
+  const payment = await scopedPrisma(tx => tx.payments.create({
     data: {
       user_id: userId,
       plan_id: planId,
@@ -97,7 +98,7 @@ async function createOrder({ userId, planId }) {
       currency: 'INR',
       status: 'created',
     },
-  });
+  }));
 
   return { razorpayOrder, payment };
 }
@@ -109,63 +110,62 @@ async function createOrder({ userId, planId }) {
 /**
  * Verify Razorpay payment signature and activate the user's subscription.
  */
-async function verifyAndActivate({ razorpayOrderId, razorpayPaymentId, razorpaySignature }) {
+async function verifyAndActivate(tx, { userId, razorpayOrderId, razorpayPaymentId, razorpaySignature }) {
   // 1. Verify HMAC signature
   const generatedSignature = crypto
     .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
     .update(`${razorpayOrderId}|${razorpayPaymentId}`)
     .digest('hex');
 
-  if (generatedSignature !== razorpaySignature) {
+  if (typeof razorpaySignature !== 'string' || !/^[0-9a-f]{64}$/.test(razorpaySignature) ||
+      !crypto.timingSafeEqual(Buffer.from(generatedSignature), Buffer.from(razorpaySignature))) {
     throw new Error('Payment signature verification failed.');
   }
 
   // 2. Fetch the pending payment row
-  const payment = await prisma.payments.findUnique({
-    where: { razorpay_order_id: razorpayOrderId },
+  const payment = await tx.payments.findUnique({
+    where: { razorpay_order_id: razorpayOrderId, user_id: userId },
   });
   if (!payment) throw new Error('Payment record not found.');
   if (payment.status === 'paid') throw new Error('Payment already processed.');
 
   // 3. Fetch the plan to get duration
-  const plan = await getPlanById(payment.plan_id);
+  const plan = await getPlanById(payment.plan_id, tx);
   if (!plan) throw new Error('Associated plan not found.');
 
   // Transaction for updating payment and subscription
-  return await prisma.$transaction(async (tx) => {
-    // 4. Update payment → paid
-    const updatedPayment = await tx.payments.update({
-      where: { id: payment.id },
-      data: {
-        razorpay_payment_id: razorpayPaymentId,
-        razorpay_signature: razorpaySignature,
-        status: 'paid',
-        updated_at: new Date(),
-      },
-    });
-
-    // 5. Expire any currently active subscriptions for this user
-    await tx.user_subscriptions.updateMany({
-      where: { user_id: payment.user_id, status: 'active' },
-      data: { status: 'expired', updated_at: new Date() },
-    });
-
-    // 6. Create the new active subscription
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + plan.duration_days);
-
-    const subscription = await tx.user_subscriptions.create({
-      data: {
-        user_id: payment.user_id,
-        plan_id: plan.id,
-        payment_id: payment.id,
-        status: 'active',
-        expires_at: expiresAt,
-      },
-    });
-
-    return { payment: updatedPayment, subscription };
+  // 4. Update payment → paid
+  const updatedPayment = await tx.payments.update({
+    where: { id: payment.id, status: { not: 'paid' } },
+    data: {
+      razorpay_payment_id: razorpayPaymentId,
+      razorpay_signature: razorpaySignature,
+      status: 'paid',
+      updated_at: new Date(),
+    },
   });
+
+  // 5. Expire any currently active subscriptions for this user
+  await tx.user_subscriptions.updateMany({
+    where: { user_id: payment.user_id, status: 'active' },
+    data: { status: 'expired', updated_at: new Date() },
+  });
+
+  // 6. Create the new active subscription
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + plan.duration_days);
+
+  const subscription = await tx.user_subscriptions.create({
+    data: {
+      user_id: payment.user_id,
+      plan_id: plan.id,
+      payment_id: payment.id,
+      status: 'active',
+      expires_at: expiresAt,
+    },
+  });
+
+  return { payment: updatedPayment, subscription };
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -176,7 +176,7 @@ async function verifyAndActivate({ razorpayOrderId, razorpayPaymentId, razorpayS
  * Handle an incoming Razorpay webhook event.
  * Returns { handled: boolean, event: string }.
  */
-async function handleWebhook({ event, payload }) {
+async function handleWebhook(tx, { event, payload }) {
   const { payment: payloadPayment } = payload;
   const razorpayPaymentId = payloadPayment?.entity?.id;
   const razorpayOrderId   = payloadPayment?.entity?.order_id;
@@ -185,50 +185,45 @@ async function handleWebhook({ event, payload }) {
 
   switch (event) {
     case 'payment.captured': {
-      const payment = await prisma.payments.findUnique({
+      const payment = await tx.payments.findUnique({
         where: { razorpay_order_id: razorpayOrderId },
       });
       if (!payment || payment.status === 'paid') return { handled: true, event };
 
-      const plan = await getPlanById(payment.plan_id);
+      const plan = await getPlanById(payment.plan_id, tx);
       const expiresAt = new Date();
-      if (plan) expiresAt.setDate(expiresAt.getDate() + plan.duration_days);
+      if (!plan) throw new Error('Associated plan not found.');
+      expiresAt.setDate(expiresAt.getDate() + plan.duration_days);
 
-      await prisma.$transaction(async (tx) => {
-        await tx.payments.update({
-          where: { id: payment.id },
-          data: {
-            razorpay_payment_id: razorpayPaymentId,
-            status: 'paid',
-            updated_at: new Date(),
-          },
-        });
+      await tx.payments.update({
+        where: { id: payment.id, status: { not: 'paid' } },
+        data: {
+          razorpay_payment_id: razorpayPaymentId,
+          status: 'paid',
+          updated_at: new Date(),
+        },
+      });
 
-        await tx.user_subscriptions.updateMany({
-          where: { user_id: payment.user_id, status: 'active' },
-          data: { status: 'expired', updated_at: new Date() },
-        });
+      await tx.user_subscriptions.updateMany({
+        where: { user_id: payment.user_id, status: 'active' },
+        data: { status: 'expired', updated_at: new Date() },
+      });
 
-        if (plan) {
-          // Prisma doesn't have ON CONFLICT DO NOTHING natively in create, 
-          // but since payment_id is mostly unique or active is managed, it's fine.
-          await tx.user_subscriptions.create({
-            data: {
-              user_id: payment.user_id,
-              plan_id: plan.id,
-              payment_id: payment.id,
-              status: 'active',
-              expires_at: expiresAt,
-            },
-          });
-        }
+      await tx.user_subscriptions.create({
+        data: {
+          user_id: payment.user_id,
+          plan_id: plan.id,
+          payment_id: payment.id,
+          status: 'active',
+          expires_at: expiresAt,
+        },
       });
       return { handled: true, event };
     }
 
     case 'payment.failed': {
       const failureReason = payloadPayment?.entity?.error_description || 'Payment failed';
-      await prisma.payments.updateMany({
+      await tx.payments.updateMany({
         where: { razorpay_order_id: razorpayOrderId, status: 'created' },
         data: {
           status: 'failed',
@@ -251,8 +246,8 @@ async function handleWebhook({ event, payload }) {
 /**
  * Get the current active subscription for a user (null if none).
  */
-async function getUserActiveSubscription(userId) {
-  const sub = await prisma.user_subscriptions.findFirst({
+async function getUserActiveSubscription(tx, userId) {
+  const sub = await tx.user_subscriptions.findFirst({
     where: {
       user_id: userId,
       status: 'active',
@@ -288,8 +283,8 @@ async function getUserActiveSubscription(userId) {
 /**
  * Get the full payment history for a user.
  */
-async function getUserPaymentHistory(userId) {
-  const payments = await prisma.payments.findMany({
+async function getUserPaymentHistory(tx, userId) {
+  const payments = await tx.payments.findMany({
     where: { user_id: userId },
     orderBy: { created_at: 'desc' },
     include: {
@@ -316,8 +311,8 @@ async function getUserPaymentHistory(userId) {
 /**
  * Cancel a user's active subscription.
  */
-async function cancelSubscription(userId, subscriptionId) {
-  const result = await prisma.user_subscriptions.updateMany({
+async function cancelSubscription(tx, userId, subscriptionId) {
+  const result = await tx.user_subscriptions.updateMany({
     where: { id: subscriptionId, user_id: userId, status: 'active' },
     data: {
       status: 'cancelled',
@@ -328,7 +323,7 @@ async function cancelSubscription(userId, subscriptionId) {
 
   if (result.count === 0) throw new Error('No active subscription found to cancel.');
 
-  return await prisma.user_subscriptions.findUnique({
+  return await tx.user_subscriptions.findUnique({
     where: { id: subscriptionId },
   });
 }
@@ -340,13 +335,13 @@ async function cancelSubscription(userId, subscriptionId) {
 /**
  * Get all payments (admin view) with optional filters.
  */
-async function getAllPayments({ status, limit = 50, offset = 0 } = {}) {
+async function getAllPayments(tx, { status, limit = 50, offset = 0 } = {}) {
   const where = {};
   if (status) {
     where.status = status;
   }
 
-  const payments = await prisma.payments.findMany({
+  const payments = await tx.payments.findMany({
     where,
     orderBy: { created_at: 'desc' },
     take: limit,
@@ -378,11 +373,11 @@ async function getAllPayments({ status, limit = 50, offset = 0 } = {}) {
 /**
  * Get revenue stats (admin).
  */
-async function getRevenueStats() {
+async function getRevenueStats(tx) {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const allPayments = await prisma.payments.findMany({
+  const allPayments = await tx.payments.findMany({
     select: { status: true, amount_inr: true, created_at: true },
   });
 
@@ -418,15 +413,18 @@ async function getRevenueStats() {
   };
 }
 
+// Keep provider network calls outside database transactions.
+const withSession = fn => (...args) => scopedPrisma(tx => fn(tx, ...args));
+
 module.exports = {
   getPlans,
   getPlanById,
   createOrder,
-  verifyAndActivate,
-  handleWebhook,
-  getUserActiveSubscription,
-  getUserPaymentHistory,
-  cancelSubscription,
-  getAllPayments,
-  getRevenueStats,
+  verifyAndActivate: withSession(verifyAndActivate),
+  handleWebhook: withSession(handleWebhook),
+  getUserActiveSubscription: withSession(getUserActiveSubscription),
+  getUserPaymentHistory: withSession(getUserPaymentHistory),
+  cancelSubscription: withSession(cancelSubscription),
+  getAllPayments: withSession(getAllPayments),
+  getRevenueStats: withSession(getRevenueStats),
 };

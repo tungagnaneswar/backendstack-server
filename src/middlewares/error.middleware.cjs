@@ -2,7 +2,7 @@ const { sendError } = require('../utils/response.cjs');
 const logger = require('../utils/logger.cjs');
 
 function errorMiddleware(err, req, res, next) {
-  logger.error(err.stack || err);
+  logger.error(err.code || err.name);
 
   const isDbError =
     err.code?.startsWith('P1') ||
@@ -23,7 +23,7 @@ function errorMiddleware(err, req, res, next) {
   }
 
   const statusCode = err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const message = statusCode >= 500 ? 'Internal server error.' : 'Request rejected.';
 
   sendError(res, message, statusCode);
 }

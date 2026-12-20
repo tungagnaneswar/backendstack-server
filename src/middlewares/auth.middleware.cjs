@@ -1,26 +1,36 @@
+'use strict';
 const jwt = require('jsonwebtoken');
+const { runSession } = require('../config/session.cjs');
 const { sendError } = require('../utils/response.cjs');
+const { accounts } = require('../modules/auth/accounts.cjs');
 
-function authMiddleware(req, res, next) {
-  // Check cookie first, fallback to Auth header
-  const token = req.cookies?.accessToken || (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.split(' ')[1] : null);
-
-  if (!token) {
-    return sendError(res, 'Authorization denied. No token provided.', 401);
-  }
-
-  if (!process.env.JWT_SECRET) return sendError(res, 'Authentication unavailable.', 503);
-
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    if (!decoded.id || decoded.type === 'refresh' || !decoded.exp) {
-      return sendError(res, 'Invalid access token.', 401);
+function authenticate(store) {
+  return async function authMiddleware(req, res, next) {
+    res.set('Cache-Control', 'private, no-store');
+    const token = req.cookies?.accessToken || req.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    if (!token) return sendError(res, 'Sign in to continue.', 401);
+    let data;
+    try {
+      data = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      if (data.type !== 'access' || !data.exp || !Number.isInteger(data.id) ||
+          typeof data.sid !== 'string' || !/^[a-f0-9-]{36}$/i.test(data.sid)) throw new Error();
+    } catch {
+      return sendError(res, 'Session expired.', 401);
     }
-    req.user = decoded;
-  } catch (error) {
-    return sendError(res, 'Invalid token.', 401);
-  }
-  return next();
+    return runSession(data.sid, async () => {
+      try {
+        const user = await store.current();
+        if (!user || user.id !== data.id || !['user','admin','superadmin'].includes(user.role)) {
+          return sendError(res, 'Session expired.', 401);
+        }
+        req.user = user;
+      } catch {
+        return sendError(res, 'Unable to verify your account.', 503);
+      }
+      return next();
+    });
+  };
 }
 
-module.exports = authMiddleware;
+module.exports = authenticate({ current: () => accounts(require('../config/db.cjs')).current() });
+module.exports.authenticate = authenticate;

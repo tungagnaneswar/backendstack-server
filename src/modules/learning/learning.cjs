@@ -157,15 +157,11 @@ function learning(db) {
     const bcrypt = require('bcryptjs');
     requireValue(typeof current === 'string' && typeof replacement === 'string' && current !== replacement
       && replacement.length >= 8 && Buffer.byteLength(replacement) <= 72, 'Use a different password of at least 8 characters and at most 72 bytes.');
-    const { rows } = await db.query('SELECT password FROM users WHERE id = $1', [user]);
-    requireValue(rows.length && await bcrypt.compare(current, rows[0].password), 'Current password is incorrect.', 403);
+    const { rows } = await db.query('SELECT bs.password_hash() AS password');
+    requireValue(rows[0]?.password && await bcrypt.compare(current, rows[0].password), 'Current password is incorrect.', 403);
     const hash = await bcrypt.hash(replacement, 12);
-    const result = await db.query(`WITH changed AS (
-        UPDATE users SET password = $2 WHERE id = $1 AND password = $3 RETURNING id
-      ), revoked AS (
-        DELETE FROM user_tokens WHERE user_id IN (SELECT id FROM changed)
-      ) SELECT id FROM changed`, [user, hash, rows[0].password]);
-    requireValue(result.rows.length, 'Account changed. Sign in again.', 409);
+    const result = await db.query('SELECT bs.change_password($1,$2) AS ok', [rows[0].password,hash]);
+    requireValue(result.rows[0].ok, 'Account changed. Sign in again.', 409);
   }
 
   async function theme(user, { darkMode }) {

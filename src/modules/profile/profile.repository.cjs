@@ -1,8 +1,8 @@
-const prisma = require('../../config/prisma.cjs');
+const { scopedPrisma } = require('../../config/session.cjs');
 
 class ProfileRepository {
   async findByUserId(userId) {
-    return prisma.user_profile.findUnique({
+    return scopedPrisma(tx => tx.user_profile.findUnique({
       where: { user_id: userId },
       include: {
         users: {
@@ -13,7 +13,7 @@ class ProfileRepository {
           }
         }
       }
-    });
+    }));
   }
 
   async upsertProfile(userId, profileData) {
@@ -24,7 +24,7 @@ class ProfileRepository {
       name = [firstName, lastName].filter(Boolean).join(' ');
     }
 
-    return prisma.user_profile.upsert({
+    return scopedPrisma(tx => tx.user_profile.upsert({
       where: { user_id: userId },
       update: {
         phone,
@@ -52,7 +52,7 @@ class ProfileRepository {
           }
         }
       }
-    });
+    }));
   }
 }
 

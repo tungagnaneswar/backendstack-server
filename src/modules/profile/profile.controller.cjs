@@ -13,7 +13,7 @@ async function getProfile(req, res) {
 
     sendSuccess(res, profile);
   } catch (error) {
-    sendError(res, error.message);
+    sendError(res, 'Unable to access profile.', 500);
   }
 }
 
@@ -26,7 +26,7 @@ async function updateProfile(req, res) {
     
     sendSuccess(res, updatedProfile);
   } catch (error) {
-    sendError(res, error.message);
+    sendError(res, 'Unable to access profile.', 500);
   }
 }
 

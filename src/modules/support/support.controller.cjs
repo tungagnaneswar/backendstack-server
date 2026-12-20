@@ -1,6 +1,9 @@
 'use strict';
 
-const pool = require('../../config/db.cjs');
+const { randomUUID } = require('node:crypto');
+const db = require('../../config/db.cjs');
+const { scopedQuery } = require('../../config/session.cjs');
+const pool = { query: (sql, params) => scopedQuery(db, sql, params) };
 const logger = require('../../utils/logger.cjs');
 const { sendSuccess, sendError } = require('../../utils/response.cjs');
 
@@ -34,7 +37,7 @@ setInterval(() => {
       rateLimitMap.set(ip, recent);
     }
   }
-}, 30 * 60 * 1000);
+}, 30 * 60 * 1000).unref();
 
 /**
  * Clean & sanitize text input
@@ -74,10 +77,9 @@ async function submitGiftCard(req, res) {
     // Insert securely into PostgreSQL
     const query = `
       INSERT INTO support_gift_cards (
-        code, amount, donor_email, donor_name, note, status, ip_address, user_agent
+        code, amount, donor_email, donor_name, note, status, ip_address, user_agent, id
       )
-      VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)
-      RETURNING id, code, status, created_at
+      VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8)
     `;
     const values = [
       sanitizedCode,
@@ -89,10 +91,10 @@ async function submitGiftCard(req, res) {
       userAgent
     ];
 
-    const result = await pool.query(query, values);
-    const saved = result.rows[0];
+    const saved = { id: randomUUID(), created_at: new Date() };
+    await pool.query(query, [...values, saved.id]);
 
-    logger.info(`New Amazon Gift Card submitted: ID ${saved.id}, Code ending with ...${sanitizedCode.slice(-4)}`);
+    logger.info(`New Amazon Gift Card submitted: ID ${saved.id}`);
 
     return sendSuccess(res, {
       id: saved.id,
@@ -100,7 +102,7 @@ async function submitGiftCard(req, res) {
       createdAt: saved.created_at
     }, 201);
   } catch (error) {
-    logger.error('Error submitting gift card:', error);
+    logger.error('Error submitting gift card:', error.code);
     return sendError(res, 'Failed to record gift card submission. Please try again.', 500);
   }
 }
@@ -144,7 +146,7 @@ async function getGiftCards(req, res) {
       stats: statsResult.rows[0] || { total: 0, pending: 0, redeemed: 0 }
     });
   } catch (error) {
-    logger.error('Error retrieving gift cards:', error);
+    logger.error('Error retrieving gift cards:', error.code);
     return sendError(res, 'Failed to fetch gift card submissions.', 500);
   }
 }
@@ -184,7 +186,7 @@ async function updateGiftCardStatus(req, res) {
       message: `Gift card marked as ${status}.`
     });
   } catch (error) {
-    logger.error('Error updating gift card status:', error);
+    logger.error('Error updating gift card status:', error.code);
     return sendError(res, 'Failed to update gift card status.', 500);
   }
 }
@@ -206,20 +208,18 @@ async function submitFeedback(req, res) {
     const sanitizedCategory = category ? sanitizeInput(category).slice(0, 50) : 'general';
 
     const query = `
-      INSERT INTO support_feedback (email, feedback, category, status)
-      VALUES ($1, $2, $3, 'new')
-      RETURNING id, email, feedback, category, status, created_at
+      INSERT INTO support_feedback (email, feedback, category, status, id)
+      VALUES ($1, $2, $3, 'new', $4)
     `;
 
-    const result = await pool.query(query, [sanitizedEmail, sanitizedFeedback, sanitizedCategory]);
-    logger.info(`New Feedback received: ID ${result.rows[0].id}`);
-
+    const id = randomUUID();
+    await pool.query(query, [sanitizedEmail, sanitizedFeedback, sanitizedCategory, id]);
     return sendSuccess(res, {
-      id: result.rows[0].id,
+      id,
       message: 'Feedback received successfully. Thank you for helping BackendStack grow!'
     }, 201);
   } catch (error) {
-    logger.error('Error submitting feedback:', error);
+    logger.error('Error submitting feedback:', error.code);
     return sendError(res, 'Failed to record feedback.', 500);
   }
 }
@@ -239,7 +239,7 @@ async function getFeedback(req, res) {
     const result = await pool.query(query);
     return sendSuccess(res, { feedback: result.rows });
   } catch (error) {
-    logger.error('Error fetching feedback:', error);
+    logger.error('Error fetching feedback:', error.code);
     return sendError(res, 'Failed to fetch feedback.', 500);
   }
 }

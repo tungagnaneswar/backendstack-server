@@ -5,6 +5,7 @@
   "main": "src/server.cjs",
   "scripts": {
     "test": "node --test tests/*.test.cjs",
+    "security:install": "node prisma/design/access-install.cjs",
     "dev:server": "node src/server.cjs",
     "dev": "nodemon src/server.cjs",
     "build": "prisma generate",
@@ -30,6 +31,7 @@
     "razorpay": "^2.9.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "deepmerge-ts": "^8.0.2",
     "nodemon": "^3.1.0",
     "qs": "^6.16.0"

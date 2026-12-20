@@ -1,6 +1,12 @@
 const dotenv = require('dotenv');
 dotenv.config();
 
+// Treat example values copied from older templates as missing credentials.
+for (const name of ['JWT_SECRET','JWT_REFRESH_SECRET','RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET','GEMINI_API_KEY','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY']) {
+  if (/your_|_here$|_example$|_placeholder$/i.test(process.env[name] || '')) delete process.env[name];
+}
+
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
@@ -19,8 +25,10 @@ const supportRoutes = require('./modules/support/support.routes.cjs');
 const errorMiddleware = require('./middlewares/error.middleware.cjs');
 const logger = require('./utils/logger.cjs');
 
-if (!process.env.JWT_SECRET) {
-  logger.warn('JWT_SECRET is not defined in environment variables.');
+const { JWT_SECRET, JWT_REFRESH_SECRET } = process.env;
+if (!JWT_SECRET || !JWT_REFRESH_SECRET || JWT_SECRET === JWT_REFRESH_SECRET ||
+    Buffer.byteLength(JWT_SECRET) < 32 || Buffer.byteLength(JWT_REFRESH_SECRET) < 32) {
+  throw new Error('Configure independent JWT signing secrets of at least 32 bytes each.');
 }
 if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
   logger.warn('Razorpay credentials are not configured. Payment routes will return 503.');
@@ -44,32 +52,31 @@ app.use(cors({
     if (allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS'));
+      callback(Object.assign(new Error('Origin denied'), { statusCode: 403 }));
     }
   },
   credentials: true,
 }));
 
-// Raw body capture for Razorpay webhook signature verification
-// Must come BEFORE express.json() so the raw buffer is available.
+// Reject cross-site browser writes even when an Origin header is absent.
 app.use((req, res, next) => {
-  if (req.path === '/api/payments/webhook') {
-    let data = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => { data += chunk; });
-    req.on('end', () => {
-      req.rawBody = data;
-      try { req.body = JSON.parse(data); } catch (_) { req.body = {}; }
-      next();
-    });
-  } else {
-    next();
+  res.set('X-Content-Type-Options', 'nosniff');
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.get('Sec-Fetch-Site') === 'cross-site') {
+    return res.sendStatus(403);
   }
+  return next();
 });
-
-// Standard middleware
-app.use(express.json());
+app.use(express.json({
+  limit: '128kb',
+  verify(req, res, buffer) {
+    if (req.path === '/api/payments/webhook') req.rawBody = buffer;
+  },
+}));
 app.use(cookieParser());
+app.use('/api/auth', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // Routes
 app.use('/api/auth',     authRoutes);
@@ -91,7 +98,14 @@ app.get('/', (req, res) => {
 // Error handling
 app.use(errorMiddleware);
 
-// Start
-app.listen(PORT, listenHost, () => {
-  logger.info(`Server is running on port ${PORT}`);
+// Refuse owner credentials and incomplete migrations before accepting traffic.
+const pool = require('./config/db.cjs');
+const credentials = require('./config/auth-db.cjs');
+const { verifyRuntime, verifyAuth } = require('./config/postgres.cjs');
+Promise.all([verifyRuntime(pool),verifyAuth(credentials)]).then(() => {
+  app.listen(PORT, listenHost, () => logger.info('BackendStack API listening on port', PORT));
+}).catch(async error => {
+  logger.error('Database security check failed', error.code || error.name);
+  process.exitCode = 1;
+  await Promise.all([pool.end(),credentials.end()]);
 });

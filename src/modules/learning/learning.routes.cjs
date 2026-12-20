@@ -1,8 +1,10 @@
 'use strict';
 
 const express = require('express');
-const auth = require('../../middlewares/auth.middleware.cjs');
-const { requireAdmin } = require('../../middlewares/admin.middleware.cjs');
+const { authenticate } = require('../../middlewares/auth.middleware.cjs');
+const { accounts } = require('../auth/accounts.cjs');
+const { scopedQuery } = require('../../config/session.cjs');
+const { requirePermission, superadminOnly, permissions } = require('../../middlewares/admin.middleware.cjs');
 const { sendSuccess, sendError } = require('../../utils/response.cjs');
 const { learning, requireValue, uuid } = require('./learning.cjs');
 
@@ -20,7 +22,9 @@ function handle(query) {
   };
 }
 
-function routes(db) {
+function routes(pool) {
+  const auth = authenticate(accounts(pool));
+  const db = { query: (sql, args) => scopedQuery(pool, sql, args) };
   const router = express.Router();
   const store = learning(db);
   const rows = async (sql, args = []) => (await db.query(sql, args)).rows;
@@ -62,27 +66,50 @@ function routes(db) {
   router.post('/interviews', handle(async (req, user) => {
     const { questionId, answer } = req.body ?? {};
     requireValue(uuid(questionId) && typeof answer === 'string' && answer.trim() && answer.length <= 12000 && !answer.includes('\0'));
-    const result = await rows(`WITH prompt AS (
+    const result = await db.query(`WITH prompt AS (
         SELECT category, question FROM interview_questions
         WHERE id = $2 AND is_published AND cardinality(voice_points) > 0
       ), session AS (
         INSERT INTO interview_sessions(user_id, role, mode, ended_at)
         SELECT $1, category, 'voice', now() FROM prompt RETURNING id
       ) INSERT INTO interview_turns(session_id, position, question, answer, source)
-      SELECT session.id, 1, prompt.question, $3, 'fallback' FROM session, prompt RETURNING session_id`,
+      SELECT session.id, 1, prompt.question, $3, 'fallback' FROM session, prompt`,
       [user, questionId, answer.trim()]);
-    requireValue(result.length, 'Question not found.', 404);
+    requireValue(result.rowCount, 'Question not found.', 404);
   }));
   router.get('/interviews', handle((req, user) => rows(`
     SELECT t.question, t.answer, s.started_at AS "savedAt" FROM interview_sessions s
     JOIN interview_turns t ON t.session_id = s.id
     WHERE s.user_id = $1 AND s.mode = 'voice' ORDER BY s.started_at DESC LIMIT 10`, [user])));
 
-  router.use('/admin', requireAdmin);
-  router.get('/admin/users', handle(() => rows(`
+  router.get('/admin/access', superadminOnly, handle(async req => {
+    const before = Number(req.query.before || 2147483648);
+    requireValue(Number.isSafeInteger(before) && before > 0 && before <= 2147483648);
+    const list = await rows(`SELECT id,name,email,role,permissions,suspended,access_version AS version
+      FROM users WHERE id < $1::bigint ORDER BY id DESC LIMIT 51`, [before]);
+    return { permissions, accounts: list.slice(0,50), more: list.length > 50 };
+  }));
+  router.put('/admin/access/:id', superadminOnly, handle(async (req, actor) => {
+    const id = Number(req.params.id);
+    const { role, permissions: grants, suspended, version } = req.body ?? {};
+    requireValue(Number.isInteger(id) && id > 0 && id <= 2147483647 && id !== actor);
+    requireValue(Number.isInteger(version) && version >= 0 && version < 2147483647);
+    requireValue(['user','admin'].includes(role) && typeof suspended === 'boolean');
+    requireValue(Array.isArray(grants) && grants.length <= permissions.length &&
+      new Set(grants).size === grants.length && grants.every(key => permissions.includes(key)));
+    requireValue(role === 'admin' || grants.length === 0);
+    const [result] = await rows('SELECT bs.set_access($1,$2,$3,$4,$5) AS changed',
+      [id,version,role,grants,suspended]);
+    requireValue(result.changed, 'Account protected or changed. Reload and try again.', 409);
+    return { changed: true };
+  }));
+  router.get('/admin/audit', superadminOnly, handle(() => rows(`
+    SELECT actor_id AS "Actor", action AS "Action", target_type AS "Type", target_id AS "Target",
+      created_at AS "Time" FROM admin_audit_log ORDER BY created_at DESC LIMIT 100`)));
+  router.get('/admin/users', requirePermission('users'), handle(() => rows(`
     SELECT id AS "ID", name AS "Name", email AS "Email", role AS "Role",
       to_char(created_at, 'YYYY-MM-DD') AS "Joined" FROM users ORDER BY id DESC LIMIT 100`)));
-  router.get('/admin/content', handle(() => rows(`
+  router.get('/admin/content', requirePermission('content'), handle(() => rows(`
     SELECT 'Courses' AS "Collection", count(*) AS "Total", count(*) FILTER (WHERE is_published) AS "Published" FROM courses
     UNION ALL SELECT 'Lessons', count(*), count(*) FILTER (WHERE is_published) FROM lessons
     UNION ALL SELECT 'Problems', count(*), count(*) FILTER (WHERE is_published) FROM practice_problems
@@ -91,16 +118,8 @@ function routes(db) {
     UNION ALL SELECT 'Jobs', count(*), count(*) FILTER (WHERE is_published) FROM jobs
     UNION ALL SELECT 'Interviews', count(*), count(*) FILTER (WHERE is_published) FROM interview_questions
     UNION ALL SELECT 'Quizzes', count(*), count(*) FILTER (WHERE is_published) FROM quizzes`)));
-  router.get('/admin/analytics', handle(() => rows(`
-    SELECT 'Accounts' AS "Metric", count(*) AS "Total" FROM users
-    UNION ALL SELECT 'Completed lessons', count(*) FROM lesson_completions
-    UNION ALL SELECT 'Practice runs', count(*) FROM practice_attempts WHERE mode = 'run'
-    UNION ALL SELECT 'Practice submissions', count(*) FROM practice_attempts WHERE mode = 'submit'
-    UNION ALL SELECT 'Personal solves', count(*) FROM practice_solves
-    UNION ALL SELECT 'Saved jobs', count(*) FROM saved_jobs
-    UNION ALL SELECT 'Pinned resources', count(*) FROM pinned_resources
-    UNION ALL SELECT 'Active subscriptions', count(*) FROM user_subscriptions WHERE status = 'active' AND expires_at > now()`)));
-  router.get('/admin/contact', handle(() => rows(`
+  router.get('/admin/analytics', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.analytics()')));
+  router.get('/admin/contact', requirePermission('support'), handle(() => rows(`
     SELECT to_char(created_at, 'YYYY-MM-DD') AS "Received", concat_ws(' ', first_name,last_name) AS "Sender",
       email AS "Email", institution AS "Institution", message AS "Message"
     FROM contact_messages ORDER BY created_at DESC LIMIT 50`)));

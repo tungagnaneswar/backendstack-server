@@ -1,5 +1,5 @@
 require('dotenv').config();
-const pool = require('../../config/db.cjs');
+const pool = require('../../config/migrations.cjs');
 
 async function migrate() {
   try {

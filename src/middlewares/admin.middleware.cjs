@@ -1,15 +1,20 @@
 'use strict';
-
 const { sendError } = require('../utils/response.cjs');
 
-// Use after authentication. Payment reports retain their existing admin-only policy.
-function allowRoles(...roles) {
-  return function checkRole(req, res, next) {
-    if (!req.user) return sendError(res, 'Authentication required.', 401);
-    if (!roles.includes(req.user.role)) return sendError(res, 'Access denied. Admins only.', 403);
-    return next();
+const permissions = ['content', 'users', 'analytics', 'support', 'billing'];
+function requirePermission(permission) {
+  if (!permissions.includes(permission)) throw new Error('Unknown permission');
+  return (req, res, next) => {
+    const user = req.user;
+    if (user?.role === 'superadmin' ||
+        (user?.role === 'admin' && user.permissions?.includes(permission))) return next();
+    return sendError(res, 'This action requires permission.', 403);
   };
 }
 
-module.exports = allowRoles('admin');
-module.exports.requireAdmin = allowRoles('admin', 'superadmin');
+function superadminOnly(req, res, next) {
+  if (req.user?.role !== 'superadmin') return sendError(res, 'Superadmin access required.', 403);
+  return next();
+}
+
+module.exports = { permissions, requirePermission, superadminOnly };

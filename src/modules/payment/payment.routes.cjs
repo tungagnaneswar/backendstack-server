@@ -4,7 +4,8 @@ const express = require('express');
 const router = express.Router();
 
 const authMiddleware  = require('../../middlewares/auth.middleware.cjs');
-const adminMiddleware = require('../../middlewares/admin.middleware.cjs');
+const { requirePermission } = require('../../middlewares/admin.middleware.cjs');
+const billing = requirePermission('billing');
 const ctrl            = require('./payment.controller.cjs');
 const {
   validateCreateOrder,
@@ -43,9 +44,9 @@ router.delete(
 
 // ── Admin ────────────────────────────────────────────────────────────────────
 // GET  /api/payments/admin/all     → all payments (paginated, filterable)
-router.get('/admin/all', authMiddleware, adminMiddleware, validateAdminPaymentsQuery, ctrl.adminGetAllPayments);
+router.get('/admin/all', authMiddleware, billing, validateAdminPaymentsQuery, ctrl.adminGetAllPayments);
 
 // GET  /api/payments/admin/stats   → revenue statistics
-router.get('/admin/stats', authMiddleware, adminMiddleware, ctrl.adminGetRevenueStats);
+router.get('/admin/stats', authMiddleware, billing, ctrl.adminGetRevenueStats);
 
 module.exports = router;

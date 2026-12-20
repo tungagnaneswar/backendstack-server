@@ -8,13 +8,21 @@ async function checkLearning(db) {
   const secret = process.env.JWT_SECRET = randomUUID();
   const app = express();
   app.use(express.json());
-  app.use(routes(db));
+  app.use(routes(require('./test-runtime.cjs').testRuntime(db)));
   await db.exec("INSERT INTO users(id,email,password) VALUES (71,'alice@example.test','fixture'),(72,'bob@example.test','fixture')");
+  await db.exec("INSERT INTO users(id,email,password,role,permissions) VALUES(73,'admin@example.test','fixture','admin',ARRAY['users','analytics','content','support'])");
+  const sessions = {};
+  async function signIn(user) {
+    sessions[user] = randomUUID();
+    await db.query("INSERT INTO user_tokens(id,user_id,refresh_token,expires_at) VALUES ($1,$2,$3,now()+interval '1 day')",
+      [sessions[user],user,randomUUID()]);
+  }
+  for (const id of [71,72,73]) await signIn(id);
   const server = await new Promise(resolve => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
-  async function request(path, { method = 'GET', user = 71, role = 'student', expected = 200, body, header = user } = {}) {
-    const token = jwt.sign({ id: user, role }, secret, { expiresIn: '5m' });
+  async function request(path, { method = 'GET', user = 71, expected = 200, body, header = user } = {}) {
+    const token = jwt.sign({ id: user, sid: sessions[user], type: 'access' }, secret, { expiresIn: '5m' });
     const response = await fetch('http://127.0.0.1:' + server.address().port + path, {
       method, headers: {
         'Content-Type': 'application/json', 'X-Account-Id': String(header),
@@ -87,13 +95,15 @@ async function checkLearning(db) {
     await put('/password', { current, replacement });
     assert.equal((await db.query('SELECT * FROM user_tokens WHERE user_id=71')).rows.length, 0);
     assert.ok(await bcrypt.compare(replacement, (await db.query('SELECT password FROM users WHERE id=71')).rows[0].password));
+    await request('/', { expected: 401 });
+    await signIn(71);
     const questionId = (await db.query('SELECT id FROM interview_questions WHERE cardinality(voice_points)>0 LIMIT 1')).rows[0].id;
     await post('/interviews', { answer: 'Example', questionId });
     assert.equal((await request('/interviews')).length, 1);
     assert.deepEqual(await request('/interviews', { user: 72 }), []);
     for (const page of ['users','content','analytics','contact']) {
       await request('/admin/' + page, { expected: 403 });
-      const report = await request('/admin/' + page, { role: 'admin' });
+      const report = await request('/admin/' + page, { user: 73 });
       assert.ok(report.length && !JSON.stringify(report).includes('password'));
     }
     console.log('Passed authenticated read/write, isolation, attempts, contact and admin API checks');

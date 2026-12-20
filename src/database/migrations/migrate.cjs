@@ -4,7 +4,7 @@ require('dotenv').config({ path: require('path').resolve(process.cwd(), '.env') 
 
 const fs = require('fs');
 const path = require('path');
-const pool = require('../../config/db.cjs');
+const pool = require('../../config/migrations.cjs');
 
 async function runMigrations() {
   const client = await pool.connect();

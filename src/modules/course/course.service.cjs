@@ -1,4 +1,5 @@
 'use strict';
+const { scopedPrisma } = require('../../config/session.cjs');
 
 const prisma = require('../../config/prisma.cjs');
 
@@ -23,7 +24,7 @@ const getCourseById = async (id) => {
 
 const createCourse = async (courseData) => {
   const { title, description, price, thumbnail_url, duration_hours, level } = courseData;
-  const course = await prisma.courses.create({
+  const course = await scopedPrisma(tx => tx.courses.create({
     data: {
       title,
       description,
@@ -32,7 +33,7 @@ const createCourse = async (courseData) => {
       duration_hours,
       level: level ?? 'beginner',
     },
-  });
+  }));
   return course;
 };
 
@@ -49,17 +50,17 @@ const updateCourse = async (id, courseData) => {
   
   data.updated_at = new Date();
 
-  const course = await prisma.courses.update({
+  const course = await scopedPrisma(tx => tx.courses.update({
     where: { id },
     data,
-  });
+  }));
   return course;
 };
 
 const deleteCourse = async (id) => {
-  const course = await prisma.courses.delete({
+  const course = await scopedPrisma(tx => tx.courses.delete({
     where: { id },
-  });
+  }));
   return course;
 };
 

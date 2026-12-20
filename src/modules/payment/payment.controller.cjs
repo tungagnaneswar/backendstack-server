@@ -18,7 +18,7 @@ async function getPlans(req, res) {
     const plans = await paymentService.getPlans();
     sendSuccess(res, plans);
   } catch (error) {
-    logger.error('getPlans error:', error.message);
+    logger.error('getPlans error:', error.code || error.name);
     sendError(res, 'Failed to fetch subscription plans.', 500);
   }
 }
@@ -48,7 +48,7 @@ async function createOrder(req, res) {
       paymentId:  payment.id,                 // our internal DB id
     }, 201);
   } catch (error) {
-    logger.error('createOrder error:', error.message);
+    logger.error('createOrder error:', error.code || error.name);
     if (error.message.includes('not found') || error.message.includes('inactive')) {
       return sendError(res, error.message, 404);
     }
@@ -74,6 +74,7 @@ async function verifyPayment(req, res) {
     const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
 
     const result = await paymentService.verifyAndActivate({
+      userId: req.user.id,
       razorpayOrderId,
       razorpayPaymentId,
       razorpaySignature,
@@ -85,7 +86,7 @@ async function verifyPayment(req, res) {
       payment:      { id: result.payment.id, status: result.payment.status },
     });
   } catch (error) {
-    logger.error('verifyPayment error:', error.message);
+    logger.error('verifyPayment error:', error.code || error.name);
     if (error.message.includes('signature')) {
       return sendError(res, 'Payment verification failed. Invalid signature.', 400);
     }
@@ -111,31 +112,22 @@ async function verifyPayment(req, res) {
 async function webhook(req, res) {
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
 
-  if (webhookSecret) {
-    const signature = req.headers['x-razorpay-signature'];
-    const digest = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(req.rawBody || '')
-      .digest('hex');
-
-    if (digest !== signature) {
-      logger.warn('Webhook: invalid signature');
-      return res.status(400).json({ error: 'Invalid webhook signature.' });
-    }
-  } else {
-    logger.warn('Webhook: RAZORPAY_WEBHOOK_SECRET not set — skipping signature check.');
+  if (!webhookSecret || !req.rawBody) return sendError(res, 'Webhook unavailable.', 503);
+  const signature = req.get('x-razorpay-signature');
+  const digest = crypto.createHmac('sha256', webhookSecret).update(req.rawBody).digest();
+  if (!signature || !/^[0-9a-f]{64}$/.test(signature) ||
+      !crypto.timingSafeEqual(digest, Buffer.from(signature, 'hex'))) {
+    return sendError(res, 'Invalid webhook signature.', 400);
   }
-
   const { event, payload } = req.body;
   logger.info(`Webhook received: ${event}`);
 
   try {
-    const result = await paymentService.handleWebhook({ event, payload });
+    const result = await require('../../config/session.cjs').verifiedWebhook(() => paymentService.handleWebhook({ event, payload }));
     res.status(200).json({ received: true, handled: result.handled, event: result.event });
   } catch (error) {
-    logger.error('Webhook handler error:', error.message);
-    // Always 200 to Razorpay so it stops retrying; log the error internally
-    res.status(200).json({ received: true, error: 'Internal processing error.' });
+    logger.error('Webhook handler error:', error.code || error.name);
+    sendError(res, 'Webhook processing failed.', 500);
   }
 }
 
@@ -153,7 +145,7 @@ async function getMySubscription(req, res) {
     const subscription = await paymentService.getUserActiveSubscription(req.user.id);
     sendSuccess(res, subscription);
   } catch (error) {
-    logger.error('getMySubscription error:', error.message);
+    logger.error('getMySubscription error:', error.code || error.name);
     sendError(res, 'Failed to fetch subscription.', 500);
   }
 }
@@ -168,7 +160,7 @@ async function getMyPaymentHistory(req, res) {
     const history = await paymentService.getUserPaymentHistory(req.user.id);
     sendSuccess(res, history);
   } catch (error) {
-    logger.error('getMyPaymentHistory error:', error.message);
+    logger.error('getMyPaymentHistory error:', error.code || error.name);
     sendError(res, 'Failed to fetch payment history.', 500);
   }
 }
@@ -186,7 +178,7 @@ async function cancelSubscription(req, res) {
     );
     sendSuccess(res, { message: 'Subscription cancelled.', subscription: cancelled });
   } catch (error) {
-    logger.error('cancelSubscription error:', error.message);
+    logger.error('cancelSubscription error:', error.code || error.name);
     if (error.message.includes('No active subscription')) {
       return sendError(res, error.message, 404);
     }
@@ -209,7 +201,7 @@ async function adminGetAllPayments(req, res) {
     const payments = await paymentService.getAllPayments({ status, limit, offset });
     sendSuccess(res, payments);
   } catch (error) {
-    logger.error('adminGetAllPayments error:', error.message);
+    logger.error('adminGetAllPayments error:', error.code || error.name);
     sendError(res, 'Failed to fetch payments.', 500);
   }
 }
@@ -224,7 +216,7 @@ async function adminGetRevenueStats(req, res) {
     const stats = await paymentService.getRevenueStats();
     sendSuccess(res, stats);
   } catch (error) {
-    logger.error('adminGetRevenueStats error:', error.message);
+    logger.error('adminGetRevenueStats error:', error.code || error.name);
     sendError(res, 'Failed to fetch revenue stats.', 500);
   }
 }
