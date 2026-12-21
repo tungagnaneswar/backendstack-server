@@ -69,7 +69,7 @@ function catalog(db) {
     return { problem, exercise };
   }
 
-  const articleCard = `slug, title, excerpt, author, tags,
+  const articleCard = `slug, title, excerpt, author, tags, metadata->>'kind' AS kind,
     to_char(published_at AT TIME ZONE 'UTC', 'FMMonth FMDD, YYYY') AS "publishedAt", read_time AS "readTime", cover_image AS "coverImage",
     cover_theme AS "coverTheme", coalesce(metadata->'highlights','[]') AS highlights`;
 

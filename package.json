@@ -5,6 +5,9 @@
   "main": "src/server.cjs",
   "scripts": {
     "test": "node --test tests/*.test.cjs",
+    "content:examples": "node prisma/curriculum/check-examples.cjs",
+    "content:install": "node prisma/curriculum/install.cjs",
+    "content:verify": "node prisma/design/verify.cjs",
     "security:install": "node prisma/design/access-install.cjs",
     "dev:server": "node src/server.cjs",
     "dev": "nodemon src/server.cjs",

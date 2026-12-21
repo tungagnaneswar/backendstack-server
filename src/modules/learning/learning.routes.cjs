@@ -56,11 +56,40 @@ function routes(pool) {
   router.post('/attempts/:id', handle((req, user) => store.attempt(user, req.params.id, req.body ?? {})));
 
   router.get('/quizzes', handle((req, user) => rows(`
-    SELECT q.title AS "Quiz", coalesce(c.title, 'General') AS "Course",
+    SELECT q.id, q.title AS "Quiz", coalesce(c.title, 'General') AS "Course",
       (SELECT count(*) FROM quiz_questions WHERE quiz_id = q.id) AS "Questions",
       (SELECT count(*) FROM quiz_attempts WHERE quiz_id = q.id AND user_id = $1 AND submitted_at IS NOT NULL) AS "Completed attempts"
     FROM quizzes q LEFT JOIN courses c ON c.id = q.course_id
     WHERE q.is_published AND (q.course_id IS NULL OR c.is_published) ORDER BY q.title`, [user])));
+
+  router.get('/quizzes/:id', handle(async req => {
+    requireValue(uuid(req.params.id));
+    const items = await rows(`SELECT item.position,item.prompt,item.options FROM quiz_questions item
+      JOIN quizzes q ON q.id=item.quiz_id LEFT JOIN courses c ON c.id=q.course_id
+      WHERE q.id=$1 AND q.is_published AND (q.course_id IS NULL OR c.is_published)
+      ORDER BY item.position`, [req.params.id]);
+    requireValue(items.length, 'Quiz unavailable.', 404);
+    return items;
+  }));
+
+  router.post('/quizzes/:id', handle(async req => {
+    const { choices } = req.body ?? {};
+    requireValue(uuid(req.params.id) && Array.isArray(choices) && choices.length > 0 &&
+      choices.length <= 100 && choices.every(n => Number.isInteger(n) && n >= 0 && n < 100));
+    const review = await rows('SELECT * FROM bs.submit_quiz($1,$2) ORDER BY position', [req.params.id,choices]);
+    requireValue(review.length, 'Check your answers or reload the quiz.');
+    return { review, score: review.filter(row => choices[row.position-1] === row.correct).length };
+  }));
+
+  router.post('/lessons/visit', handle(async (req,user) => {
+    const { course, lesson } = req.body ?? {};
+    requireValue([course,lesson].every(value => typeof value === 'string' && /^[a-z0-9-]{1,160}$/.test(value)));
+    await db.query(`INSERT INTO lesson_visits(user_id,lesson_id)
+      SELECT $1,l.id FROM lessons l JOIN course_catalog cc ON cc.course_id=l.course_id
+      JOIN courses c ON c.id=l.course_id
+      WHERE cc.slug=$2 AND l.slug=$3 AND l.is_published AND c.is_published
+      ON CONFLICT DO NOTHING`,[user,course,lesson]);
+  }));
 
   // Save only on an explicit learner action, using the database prompt and no audio.
   router.post('/interviews', handle(async (req, user) => {
@@ -118,6 +147,8 @@ function routes(pool) {
     UNION ALL SELECT 'Jobs', count(*), count(*) FILTER (WHERE is_published) FROM jobs
     UNION ALL SELECT 'Interviews', count(*), count(*) FILTER (WHERE is_published) FROM interview_questions
     UNION ALL SELECT 'Quizzes', count(*), count(*) FILTER (WHERE is_published) FROM quizzes`)));
+  router.get('/admin/learning', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.learning_report()')));
+  router.get('/admin/lessons', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.lesson_report()')));
   router.get('/admin/analytics', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.analytics()')));
   router.get('/admin/contact', requirePermission('support'), handle(() => rows(`
     SELECT to_char(created_at, 'YYYY-MM-DD') AS "Received", concat_ws(' ', first_name,last_name) AS "Sender",

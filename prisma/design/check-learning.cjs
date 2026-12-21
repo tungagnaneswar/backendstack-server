@@ -82,7 +82,21 @@ async function checkLearning(db) {
     assert.equal((await db.query('SELECT * FROM practice_case_results')).rows.length, 7);
     await post('/contact', { firstName: 'Ada', message: 'Test', email: 'bad' }, 400);
     await request('/contact', { user: 0, method: 'POST', body: { firstName: 'Ada', message: 'Test', email: 'a@example.test' } });
-    await request('/quizzes');
+    const quizzes=await request('/quizzes');
+    assert.equal(quizzes.length,20);
+    const quizPath='/quizzes/'+quizzes[0].id;
+    const prompts=await request(quizPath);
+    assert(prompts.length && prompts.every(q=>q.correct_index===undefined && q.explanation===undefined));
+    await post(quizPath,{choices:[]},400);
+    await post(quizPath,{choices:prompts.map(()=>9)},400);
+    const graded=await post(quizPath,{choices:prompts.map(()=>0)});
+    assert.equal(graded.review.length,prompts.length);
+    const retake=await post(quizPath,{choices:graded.review.map(item=>item.correct)});
+    assert.equal(retake.score,prompts.length);
+    assert.equal(Number((await request('/quizzes',{user:72}))[0]['Completed attempts']),0);
+    await post('/lessons/visit',lesson);
+    await post('/lessons/visit',lesson);
+    assert.equal((await db.query('SELECT * FROM lesson_visits')).rows.length,1);
     const guest = { lessons: ['java/first-java-program', 'missing/lesson'], jobs: ['job-01'], pins: ['dev-java'], solved: [id] };
     assert.equal((await post('/import', guest)).added, 2);
     assert.equal((await post('/import', guest)).added, 0);
@@ -101,7 +115,7 @@ async function checkLearning(db) {
     await post('/interviews', { answer: 'Example', questionId });
     assert.equal((await request('/interviews')).length, 1);
     assert.deepEqual(await request('/interviews', { user: 72 }), []);
-    for (const page of ['users','content','analytics','contact']) {
+    for (const page of ['users','content','analytics','contact','learning','lessons']) {
       await request('/admin/' + page, { expected: 403 });
       const report = await request('/admin/' + page, { user: 73 });
       assert.ok(report.length && !JSON.stringify(report).includes('password'));

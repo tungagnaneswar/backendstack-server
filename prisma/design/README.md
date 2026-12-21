@@ -1,6 +1,6 @@
 # BackendStack database design
 
-The Java Backend Community uses one PostgreSQL database. [The Prisma schema](../schema.prisma) defines 40 models. Eight come from the original Prisma schema, two match tables managed by the existing support script, and 30 cover the other application data. The public catalogs now come from PostgreSQL through [Express routes](../../src/modules/catalog/catalog.routes.cjs) and [queries](../../src/modules/catalog/catalog.cjs). The client reads those routes at request time. The original TypeScript data serves the one-time importer and regression tests only. No MongoDB service is needed.
+The Java Backend Community uses one PostgreSQL database. [The Prisma schema](../schema.prisma) defines 41 models after the [Java curriculum migration](../curriculum/README.md). Eight come from the original Prisma schema, two match tables managed by the existing support script, and 31 cover the other application data. The public catalogs now come from PostgreSQL through [Express routes](../../src/modules/catalog/catalog.routes.cjs) and [queries](../../src/modules/catalog/catalog.cjs). The client reads those routes at request time. The original TypeScript data serves the one-time importer and regression tests only. No MongoDB service is needed.
 
 ## Getting started
 
@@ -14,7 +14,7 @@ The importer and offline checks look for the sibling folder `backendstack-client
 
 ## Account and reporting routes
 
-Requests under `/api/learning` use the existing access token plus an `X-Account-Id` header. The verified token identifies the user. The header detects stale browser tabs after an account switch. Responses are private and uncached. Only the contact form accepts anonymous writes.
+Requests under `/api/learning` use the existing access token plus an `X-Account-Id` header. The verified token identifies the user. The header detects stale browser tabs after an account switch. Responses are private and uncached. Public support forms, including lesson correction feedback, accept anonymous writes.
 
 | Method and relative path | Behavior |
 | --- | --- |
@@ -26,7 +26,10 @@ Requests under `/api/learning` use the existing access token plus an `X-Account-
 | POST `/import` | Profile → Achievements imports guest completions, solves, jobs and pins on request. Only published IDs are accepted. Guest drafts can be copied separately in an empty account editor. The local copy stays intact. |
 | PUT `/theme`, PUT `/password` | Update the profile theme or verify the current password, replace its hash and invalidate refresh tokens. Existing short-lived access tokens expire normally. |
 | POST or GET `/interviews` | Explicitly save the current prompt and transcript or retrieve the ten latest saved answers for this account. No audio or simulated score is stored. |
-| GET `/quizzes` | Read published quiz titles, question counts and submitted attempt counts. Quiz taking is outside the current list view. |
+| GET `/quizzes` | Read published quiz titles, question counts and submitted attempt counts. |
+| GET or POST `/quizzes/:id` | Read published prompts and options, or submit an ordered array of zero-based choices. The database grades each attempt and returns explanations after submission. |
+| POST `/lessons/visit` | Record a signed-in visit once per account, lesson and UTC day. |
+| GET `/admin/learning` and `/admin/lessons` | The analytics permission grants access to aggregate activity over 28 UTC days. |
 | POST `/contact` | Validate and store a contact message. No external email is sent. |
 | GET `/admin/{users,content,analytics,contact}` | Admin or superadmin only. Read the latest 100 users, publication totals, aggregate activity or latest 50 contact messages. |
 
@@ -52,7 +55,7 @@ Run [the integration tests](check-learning.cjs) through `node prisma/design/veri
 | Admin, users, content and analytics | `admin_audit_log` and the owning tables above | Authorize using the account role. Record actor, action, target type, target ID and time. Count events or aggregate source rows for reports. |
 | Schema tracking | `_migrations` | Existing filename ledger mapped to Prisma `migrations`. The SQL below is outside the legacy runner. |
 
-Careers uses the jobs catalog. Product, solution, about and legal pages contain site copy. Resume suggestions can remain stateless. Avoid persisting uploaded resumes or model prompts by default. File uploads, quiz submission and admin edit history remain separate from these read-only reports.
+Careers uses the jobs catalog. Product, solution, about and legal pages contain site copy. Resume suggestions can remain stateless. Avoid persisting uploaded resumes or model prompts by default. File uploads and admin edit history remain separate from these read-only reports.
 
 ## Relationships
 
@@ -123,7 +126,7 @@ erDiagram
     payments o|--o{ user_subscriptions : funds
 ```
 
-Quiz options use zero-based indexes. Validate the learner's index against the question's option count, check attempt ownership and reject changes after submission in the service. Grade on the server and omit the answer key from learner responses. Create a new quiz for changes after attempts exist.
+Quiz options use zero-based indexes. Validate the learner's index against the question's option count, check attempt ownership and reject changes after submission in the service. Grade on the server and omit the answer key until submission. Create a new quiz for changes after attempts exist.
 
 The diagram reflects the current billing cardinality. For the optional stricter model, one payment can fund at most one subscription. The payment callback and webhook must share a transaction routine. Verify provider data, compare the amount, currency and order, lock the user and payment in a consistent order, return the existing grant for a retry, then expire the old grant and create the new one. Reserve a verified webhook's event ID in the same transaction. Check both status and expiration when granting access.
 
@@ -147,7 +150,8 @@ The configured database already has the migration marker `backendstack-01-module
 2. On an existing installation, back up the database, run [preflight.sql](preflight.sql) and compare the baseline and support definitions. The oldest standalone SQL uses UUID user IDs. The application expects integer IDs. Reconcile any mismatch first.
 3. With dependencies installed in both sibling projects, run `node prisma/design/install.cjs` from the server for a dry run. It rolls back the DDL and data. Run `node prisma/design/install.cjs --apply` to commit. The script runs [01-modules.sql](01-modules.sql), inserts [catalog fixtures](catalog-seed.cjs), freezes published exercise revisions, verifies counts and records the marker in one transaction. It exits unchanged if already installed, and refuses to seed over preexisting courses without a mapping.
 4. Apply [04-voice-prompts.sql](04-voice-prompts.sql) for the voice key points column and three prompts before starting the catalog API. Apply [03-blog-drafts.sql](03-blog-drafts.sql) once for the seven original blog summaries. They lack article bodies and stay unpublished until the content and full article metadata have been completed. Run `node prisma/design/verify.cjs` for isolated round-trip and constraint tests. Compare published routes and rendered pages in staging. The installer is for initial setup only. Record subsequent schema changes in separate migrations.
-5. [02-billing-guards.sql](02-billing-guards.sql) is optional and excluded from installation. First make both payment handlers safe to retry, check preflight counts, reconcile any anomalies and schedule a reviewed migration.
+5. After access roles and grants are installed, follow the [Java curriculum guide](../curriculum/README.md) for the catalog, quizzes, protected lesson visits and reports.
+6. [02-billing-guards.sql](02-billing-guards.sql) is optional and excluded from installation. First make both payment handlers safe to retry, check preflight counts, reconcile any anomalies and schedule a reviewed migration.
 
 The module SQL contains PostgreSQL checks and triggers outside Prisma's schema language. Preserve these when generating future migrations. Never run the old migration set over this baseline. Importing browser progress records newly completed lessons at import time. The original browser progress lacks individual completion timestamps.
 

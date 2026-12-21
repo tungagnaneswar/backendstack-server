@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: reservation_lab_test
+      POSTGRES_PASSWORD: ${LAB_DB_PASSWORD:?set LAB_DB_PASSWORD}
+    ports: ["127.0.0.1:55439:5432"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d reservation_lab_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      LAB_JDBC_URL: jdbc:postgresql://db:5432/reservation_lab_test
+      LAB_DB_USER: postgres
+      LAB_DB_PASSWORD: ${LAB_DB_PASSWORD:?set LAB_DB_PASSWORD}
+      LAB_READER_PASSWORD: ${LAB_READER_PASSWORD:?set LAB_READER_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:8080:8080"]

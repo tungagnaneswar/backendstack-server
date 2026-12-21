@@ -108,7 +108,7 @@ async function checkRules(db, lesson) {
 
   await db.exec(`INSERT INTO quizzes(title) VALUES ('Java');
     INSERT INTO quiz_questions(quiz_id, position, prompt, options, correct_index)
-    SELECT id, 1, 'Pick a JVM language', ARRAY['Java','C'], 0 FROM quizzes;`);
+    SELECT id, 1, 'Pick a JVM language', ARRAY['Java','C'], 0 FROM quizzes WHERE title='Java';`);
   await reject('UPDATE quiz_questions SET correct_index = 2', '23514');
   await db.exec(`INSERT INTO interview_sessions(user_id, role, mode) VALUES (10, 'Backend', 'voice')`);
   await reject(`INSERT INTO interview_turns(session_id, position, question, source, score)
@@ -182,8 +182,8 @@ async function verify() {
     await db.exec(modules);
     const tables = await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
     const models = [...read('../schema.prisma').matchAll(/^model (\w+) /gm)].map(m => m[1] === 'migrations' ? '_migrations' : m[1]);
-    assert.deepEqual(tables.rows.map(row => row.tablename).sort(), models.sort());
-    console.log('Verified legacy ID guard and', models.length, 'tables');
+    assert.deepEqual(tables.rows.map(row => row.tablename).sort(), models.filter(name => name !== 'lesson_visits').sort());
+    console.log('Verified legacy ID guard and', tables.rows.length, 'base tables');
     const lesson = await db.transaction(tx => loadCatalog(tx));
     await db.exec(read('03-blog-drafts.sql'));
     await db.exec(read('03-blog-drafts.sql'));
@@ -193,6 +193,50 @@ async function verify() {
     await db.exec(read('04-voice-prompts.sql'));
     await checkCatalog(db);
     await db.exec(read('05-access.sql'));
+    const { install } = require('../curriculum/install.cjs');
+    await db.transaction(async tx => {
+      const connection = { query: (sql,args) => sql.includes('CREATE FUNCTION bs.submit_quiz') ? tx.exec(sql) : tx.query(sql,args) };
+      const result = await install(connection);
+      assert.equal(result.modules,20);
+      assert((await install(connection)).alreadyInstalled);
+    });
+    const updated=await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+    assert.deepEqual(updated.rows.map(row=>row.tablename).sort(),models.sort());
+    const api = require('../../src/modules/catalog/catalog.cjs').catalog(require('./test-runtime.cjs').testRuntime(db));
+    const courses = await api.courses();
+    const plan = require('../curriculum/catalog.cjs').build();
+    const path = courses.filter(course => plan.tracks.some(t => t.slug === course.slug));
+    assert.deepEqual(path.map(c => c.slug), plan.tracks.map(t => t.slug));
+    assert.equal(path.find(c => c.slug === 'java').lessons.length, 60);
+    assert.equal(path.reduce((sum, c) => sum + c.lessons.length, 0), 146);
+
+    // Check lesson links against the catalog visible to a learner, including
+    // destinations imported by earlier migrations and the incident sidebars.
+    const destinations = new Set(['/quizzes', '/interview-prep', '/labs/reservation-lab.zip', '/practice']);
+    for (const course of path) {
+      for (const lesson of course.lessons) destinations.add('/courses/' + course.slug + '/' + lesson.slug);
+    }
+    for (const p of await api.practice()) destinations.add('/practice/' + p.track + '/' + p.id);
+    for (const lesson of [...plan.lessons, ...plan.extensions]) {
+      for (const section of lesson.sections) {
+        for (const [, href] of section.content.matchAll(/\]\((\/[^)]+)\)/g)) {
+          assert(destinations.has(href), lesson.slug + ' points to missing content at ' + href);
+        }
+      }
+    }
+    for (const p of require('../curriculum/practice.cjs')) {
+      const published=await api.problem(p.track,p.id);
+      assert.equal((published.exercise.tests??published.exercise.cases).length,p.checks.length);
+      assert(await api.lesson(...p.resource.split('/').slice(2)));
+    }
+    const cases = (await api.articles()).filter(card => card.kind === 'incident');
+    assert.equal(cases.length, 8);
+    for (const card of cases) {
+      const article = await api.article(card.slug);
+      assert(article.sections.length);
+      assert(destinations.has('/courses/' + article.lesson), card.slug);
+    }
+    console.log('Passed curriculum installation, second run, published labs and articles');
     await require('./check-learning.cjs').checkLearning(db);
     await checkRules(db, lesson);
   } finally {
