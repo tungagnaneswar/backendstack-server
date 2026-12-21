@@ -28,7 +28,6 @@
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.3",
     "log4js": "^6.9.1",
-    "mongoose": "^8.3.2",
     "pg": "^8.20.0",
     "prisma": "^6.19.3",
     "razorpay": "^2.9.6"
@@ -41,6 +40,7 @@
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.6",
     "qs": "^6.16.0"
   }
 }

@@ -61,6 +61,8 @@ app.use(cors({
 // Reject cross-site browser writes even when an Origin header is absent.
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.get('Sec-Fetch-Site') === 'cross-site') {
     return res.sendStatus(403);
   }
