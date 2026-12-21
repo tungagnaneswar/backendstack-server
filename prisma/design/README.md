@@ -6,7 +6,7 @@ The Java Backend Community uses one PostgreSQL database. [The Prisma schema](../
 
 The importer and offline checks look for the sibling folder `backendstack-client`. Set `CLIENT_PROJECT_DIR` to the absolute client folder when the repositories are checked out separately.
 
-- Start Express in `backendstack-server` with `npm run dev`. Its `DATABASE_URL` stays on the server.
+- Start Express in `backendstack-server` with `npm run dev`. Keep all PostgreSQL settings on the server.
 - Start Next.js in `backendstack-client` with `npm run dev`. Set `API_URL` to the server-reachable Express origin when needed. The server components otherwise use `NEXT_PUBLIC_API_URL` or `http://localhost:5000/api`. Both an origin and a URL ending in `/api` are supported.
 - Public read routes under `/api/catalog` include `courses`, `courses/:course/:lesson`, `tracks`, `practice`, `practice/:track/:id`, `articles`, `articles/:slug`, `jobs`, `resources`, `voice-questions` and `interview-questions`. Prices come from the existing `/api/payments/plans` endpoint. Missing details return HTTP 404. Query errors return HTTP 503. Pages do not switch to bundled fixtures.
 - The public practice detail API intentionally includes the published teaching solution, examples and browser test cases. Never place confidential grading tests there.
@@ -140,7 +140,7 @@ node prisma/design/verify.cjs
 npm.cmd test
 ```
 
-[The verification script](verify.cjs) uses the sibling client's existing `tsx` and PGlite packages. It constructs PostgreSQL databases in memory and never connects to `DATABASE_URL`. It checks table names against Prisma, loads the current TypeScript catalogs as fixtures, exercises both queries and tests constraint failures. A second database checks that records survive installation over the support script's original tables. This is a compatibility test. It does not import content into an application database.
+[The verification script](verify.cjs) uses the sibling client's existing `tsx` and PGlite packages. It constructs PostgreSQL databases in memory and never connects to the configured server. It checks table names against Prisma, loads the current TypeScript catalogs as fixtures, exercises both queries and tests constraint failures. A second database checks that records survive installation over the support script's original tables. This is a compatibility test. It does not import content into an application database.
 
 ### Installing the initial catalog on a new database
 

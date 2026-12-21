@@ -9,7 +9,6 @@ const secret = () => randomBytes(48).toString('hex');
 const apply = process.argv.includes('--apply');
 const target = process.env.BOOTSTRAP_EMAIL?.trim().toLowerCase();
 const key = 'backendstack-05-access';
-const migrationFile = '.env.migration.local';
 const staged = '.env.runtime.local';
 
 async function migrate(db, password, authPassword, targetEmail) {
@@ -46,17 +45,18 @@ async function main() {
   if (!target) throw new Error('BOOTSTRAP_EMAIL_REQUIRED');
   const original = fs.readFileSync('.env','utf8');
   const env = dotenv.parse(original);
-  dotenv.config({quiet:true});
-  if (process.env.DATABASE_URL !== env.DATABASE_URL) throw new Error('CONFLICTING_DATABASE_URL');
-  const owner = databasePool(env.DATABASE_URL);
+  dotenv.config({path:['.env','.env.migration.local'],quiet:true});
+  for (const name of ['DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','AUTH_DB_USER','AUTH_DB_PASSWORD']) {
+    if (process.env[name] !== env[name]) throw new Error('CONFLICTING_DATABASE_SETTINGS');
+  }
+  const owner = databasePool('migration');
   const password = secret();
-  const url = new URL(env.DATABASE_URL);
-  url.username = 'backendstack_runtime';
-  url.password = password;
   const authPassword = secret();
-  const authUrl = new URL(env.DATABASE_URL);
-  authUrl.username = 'backendstack_credentials';
-  authUrl.password = authPassword;
+  const generated = {
+    DB_USER:'backendstack_runtime', DB_PASSWORD:password,
+    AUTH_DB_USER:'backendstack_credentials', AUTH_DB_PASSWORD:authPassword,
+    JWT_SECRET:secret(), JWT_REFRESH_SECRET:secret(),
+  };
   const db = await owner.connect();
   try {
     await db.query('BEGIN');
@@ -66,25 +66,21 @@ async function main() {
       console.log('Verified migration and target account. Dry run rolled back.');
       return;
     }
-    // Keep recovery files before committing. Never overwrite an existing secret file.
-    const save = (file,data) => fs.writeFileSync(file,data,{mode:0o600,flag:'wx'});
+    // Keep a recovery file before committing. The owner login stays separate.
     let runtime = original;
-    for (const [name,value] of Object.entries({
-      DATABASE_URL:url.toString(), AUTH_DATABASE_URL:authUrl.toString(), JWT_SECRET:secret(), JWT_REFRESH_SECRET:secret(),
-      DATABASE_CA_FILE:process.env.DATABASE_CA_FILE,
-    })) {
-      if (!value) continue;
-      const line = name+'="'+value.replaceAll('\\','/')+'"';
+    for (const [name,value] of Object.entries(generated)) {
+      const line = name+'="'+value+'"';
       const pattern = new RegExp('^'+name+'=.*$','m');
       runtime = pattern.test(runtime) ? runtime.replace(pattern,()=>line) : runtime+'\n'+line+'\n';
     }
-    if (dotenv.parse(runtime).DATABASE_URL !== url.toString()) throw new Error('CHECK_ENV_FORMAT');
-    save(staged,runtime);
-    save(migrationFile,'MIGRATION_DATABASE_URL="'+env.DATABASE_URL+'"\n');
+    const parsed = dotenv.parse(runtime);
+    if (Object.keys(generated).some(name => parsed[name] !== generated[name])) throw new Error('CHECK_ENV_FORMAT');
+    fs.writeFileSync(staged,runtime,{mode:0o600,flag:'wx'});
     await db.query('COMMIT');
-    const authPool = databasePool(authUrl.toString());
+    const settings = { ...process.env, ...generated };
+    const authPool = databasePool('auth',settings);
     try { await verifyAuth(authPool); } finally { await authPool.end(); }
-    const runtimePool = databasePool(url.toString());
+    const runtimePool = databasePool('runtime',settings);
     try { await verifyRuntime(runtimePool); } finally { await runtimePool.end(); }
     if (fs.readFileSync('.env','utf8') !== original) throw new Error('ENV_CHANGED');
     fs.renameSync(staged,'.env');

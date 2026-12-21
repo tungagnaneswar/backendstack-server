@@ -48,7 +48,7 @@ async function install(db) {
   for(const t of added) ids.set(t.slug,randomUUID());
   await insert(db,'courses',added.map(t=>({id:ids.get(t.slug),title:t.title,description:t.description,level:t.level.toLowerCase(),is_published:true})));
   await insert(db,'course_catalog',added.map(t=>({course_id:ids.get(t.slug),slug:t.slug,position:t.position,tags:t.tags,level_label:t.level})));
-  await db.query(`UPDATE public.course_catalog SET position=position+100 WHERE slug IN ('python','react','javascript')`);
+  await db.query(`UPDATE public.course_catalog SET position=position+100 WHERE slug IN ('react','javascript')`);
   await db.query(`UPDATE public.course_catalog cc SET position=t.position,level_label=t.level,tags=t.tags,updated_at=now()
     FROM jsonb_to_recordset($1) AS t(slug text,position int,level text,tags text[]) WHERE cc.slug=t.slug`,[JSON.stringify(tracks)]);
   await db.query(`UPDATE public.courses c SET title=t.title,description=t.description,level=lower(t.level),updated_at=now()

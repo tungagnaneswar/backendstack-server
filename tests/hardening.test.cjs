@@ -1,6 +1,8 @@
 'use strict';
 
-process.env.DATABASE_URL ||= 'postgres://test:test@127.0.0.1:5432/test';
+Object.assign(process.env, {
+  DB_HOST:'127.0.0.1', DB_PORT:'5432', DB_NAME:'test', DB_USER:'test', DB_PASSWORD:'test',
+});
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

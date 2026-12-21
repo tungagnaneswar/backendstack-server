@@ -4,7 +4,7 @@ The project follows a reader trying to reserve the last copy of a book. A beginn
 
 ## Coverage for release 06
 
-There are 146 published lessons in the main path, including 58 pre-existing lessons. Of those, 35 were extended in place. The 50 Python and two React lessons stay available separately. The planning figures below show the expansion still needed to reach the original estimates. Each new lesson should teach an observable skill.
+There are 146 published lessons in the main path, including 58 pre-existing lessons. Of those, 35 were extended in place. Two React lessons stay available separately. The planning figures below show the expansion still needed to reach the original estimates. Each new lesson should teach an observable skill.
 
 | Module | Published | Planning estimate | Next evidence to collect |
 | --- | ---: | ---: | --- |

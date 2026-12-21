@@ -67,8 +67,9 @@ tests/                       # Isolated authorization, session, installation, an
    | `NODE_ENV` | `development` or `production` | Yes |
    | `BEHIND_NGINX` | Set `true` only behind the same-host proxy in `deploy/nginx/` (binds to loopback and trusts 1 hop) | Production proxy |
    | `CLIENT_URL` | Comma-separated allowed browser origins (default `http://localhost:3000`) | Yes |
-   | `DATABASE_URL` | PostgreSQL connection URL for least-privilege runtime role (`backendstack_app`) | Yes |
-   | `AUTH_DATABASE_URL` | PostgreSQL connection URL for credential role (`backendstack_auth`) | Yes |
+   | `DB_HOST`, `DB_PORT`, `DB_NAME` | PostgreSQL hostname, port and database shared by all three roles | Yes |
+   | `DB_USER`, `DB_PASSWORD` | Application login with membership in `backendstack_app` | Yes |
+   | `AUTH_DB_USER`, `AUTH_DB_PASSWORD` | Separate authentication login with membership in `backendstack_auth` | Yes |
    | `DATABASE_CA_FILE` / `DATABASE_CA_PEM` | Trusted PostgreSQL CA certificate path or PEM content | Managed TLS DBs |
    | `JWT_SECRET` | Random signing secret, >= 32 bytes | Yes |
    | `JWT_REFRESH_SECRET` | Independent random refresh secret, >= 32 bytes, distinct from `JWT_SECRET` | Yes |
@@ -76,7 +77,9 @@ tests/                       # Isolated authorization, session, installation, an
    | `GEMINI_API_KEY` | Gemini API key | Optional AI routes |
    | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` | AWS S3 media configuration | Optional uploads |
 
-   > Keep owner/migration credentials out of runtime `.env` (store them in `.env.migration.local` or an isolated migration environment). `src/server.cjs` refuses to start with owner DB roles or missing `05-access` security setup.
+   Enter each password as its literal value. Quote it in dotenv files if it contains spaces or a `#`. The API, Prisma and migration scripts pass separate fields to the PostgreSQL driver. The empty URL field in the Prisma 6 schema is required by its parser.
+
+   For migration jobs, copy `.env.migration.example` to `.env.migration.local` and fill in `MIGRATION_DB_USER` and `MIGRATION_DB_PASSWORD`, or supply them in an isolated migration environment. Keep those credentials out of the running API. `src/server.cjs` refuses to start with owner DB roles or missing `05-access` security setup.
 
 3. **Install database security controls & curriculum**
 

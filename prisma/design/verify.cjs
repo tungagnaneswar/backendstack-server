@@ -205,6 +205,32 @@ async function verify() {
     assert.deepEqual(updated.rows.map(row=>row.tablename).sort(),models.sort());
     const api = require('../../src/modules/catalog/catalog.cjs').catalog(require('./test-runtime.cjs').testRuntime(db));
     const courses = await api.courses();
+    assert(!courses.some(course => course.slug === 'python'));
+    // Simulate an older install and check that retiring the course preserves progress.
+    await db.exec('BEGIN');
+    try {
+      await db.exec(`
+        INSERT INTO users(id,email,password) VALUES (90,'retired@example.test','fixture');
+        WITH course AS (
+          INSERT INTO courses(title,is_published) VALUES ('Python Development',true) RETURNING id
+        )
+        INSERT INTO course_catalog(course_id,slug,position) SELECT id,'python',999 FROM course;
+        INSERT INTO lessons(course_id,slug,position,title,description,category,author,read_time,is_published)
+          SELECT course_id,'intro',1,'Intro','Intro','Python Development','Editor','2 min',true
+          FROM course_catalog WHERE slug='python';
+        INSERT INTO lesson_completions(user_id,lesson_id)
+          SELECT 90,id FROM lessons WHERE slug='intro' AND category='Python Development';
+      `);
+      await db.exec(read('09-retire-python.sql'));
+      await db.exec(read('09-retire-python.sql'));
+      const retired = await db.query(`SELECT c.deleted_at IS NOT NULL AND NOT c.is_published
+        AND l.deleted_at IS NOT NULL AND NOT l.is_published AS archived
+        FROM lesson_completions d JOIN lessons l ON l.id=d.lesson_id
+        JOIN courses c ON c.id=l.course_id WHERE d.user_id=90`);
+      assert.deepEqual(retired.rows,[{ archived:true }]);
+    } finally {
+      await db.exec('ROLLBACK');
+    }
     const plan = require('../curriculum/catalog.cjs').build();
     const path = courses.filter(course => plan.tracks.some(t => t.slug === course.slug));
     assert.deepEqual(path.map(c => c.slug), plan.tracks.map(t => t.slug));
