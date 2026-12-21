@@ -51,15 +51,16 @@ const updateCourse = async (id, courseData) => {
   data.updated_at = new Date();
 
   const course = await scopedPrisma(tx => tx.courses.update({
-    where: { id },
+    where: { id, deleted_at: null },
     data,
   }));
   return course;
 };
 
 const deleteCourse = async (id) => {
-  const course = await scopedPrisma(tx => tx.courses.delete({
-    where: { id },
+  const course = await scopedPrisma(tx => tx.courses.update({
+    where: { id, deleted_at: null },
+    data: { deleted_at: new Date(), is_published: false, updated_at: new Date() },
   }));
   return course;
 };

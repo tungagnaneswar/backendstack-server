@@ -15,11 +15,17 @@ function verifiedWebhook(work) {
 async function scopedQuery(pool, sql, params) {
   const scope = context.getStore();
   if (!scope) return pool.query(sql, params);
+  return scopedTransaction(pool, client => client.query(sql, params));
+}
+
+async function scopedTransaction(pool, work) {
+  const scope = context.getStore();
+  if (!scope) throw new Error("Missing database session");
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('bs.session',$1,true)", [scope.sid || '']);
-    const result = await client.query(sql, params);
+    const result = await work(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -41,4 +47,4 @@ function scopedPrisma(work) {
   });
 }
 
-module.exports = { runSession, verifiedWebhook, scopedQuery, scopedPrisma };
+module.exports = { runSession, verifiedWebhook, scopedQuery, scopedTransaction, scopedPrisma };

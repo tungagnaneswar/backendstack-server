@@ -200,6 +200,7 @@ async function verify() {
       assert.equal(result.modules,20);
       assert((await install(connection)).alreadyInstalled);
     });
+    await db.transaction(tx => require('./resources-install.cjs').install(tx));
     const updated=await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
     assert.deepEqual(updated.rows.map(row=>row.tablename).sort(),models.sort());
     const api = require('../../src/modules/catalog/catalog.cjs').catalog(require('./test-runtime.cjs').testRuntime(db));

@@ -10,7 +10,7 @@ const {
 const authenticateToken = require('../../middlewares/auth.middleware.cjs');
 
 const { requirePermission } = require('../../middlewares/admin.middleware.cjs');
-const permitted = requirePermission('content');
+const permitted = requirePermission('courses');
 
 router.get('/', getCourses);
 router.get('/:id', getCourseById);

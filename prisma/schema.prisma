@@ -18,6 +18,7 @@ model migrations {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model courses {
+  deleted_at   DateTime? @db.Timestamptz(6)
   catalog        course_catalog?
   lessons        lessons[]
   quizzes        quizzes[]
@@ -163,6 +164,7 @@ model course_catalog {
 }
 
 model lessons {
+  deleted_at   DateTime? @db.Timestamptz(6)
   id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   course_id    String               @db.Uuid
   course       courses              @relation(fields: [course_id], references: [id], onDelete: Restrict)
@@ -252,6 +254,7 @@ model practice_tracks {
 
 /// Company identifies the public scenario inspiration, not a verified interview.
 model practice_problems {
+  deleted_at   DateTime? @db.Timestamptz(6)
   id           String             @id
   track_slug   String
   track        practice_tracks    @relation(fields: [track_slug], references: [slug], onDelete: Restrict)
@@ -377,6 +380,7 @@ model practice_case_results {
 // Interview reader, opt-in mock sessions and quizzes
 
 model interview_questions {
+  deleted_at   DateTime? @db.Timestamptz(6)
   voice_points String[] @default([])
   position     Int      @default(1)
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -423,6 +427,8 @@ model interview_turns {
 
 /// Reserved for the current quiz placeholder. One correct option per question.
 model quizzes {
+  deleted_at   DateTime? @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   course_id    String?          @db.Uuid
   course       courses?         @relation(fields: [course_id], references: [id], onDelete: Restrict)
@@ -480,6 +486,7 @@ model quiz_answers {
 
 /// Ordered typed article blocks and byline snapshots follow the client Article contract.
 model articles {
+  deleted_at   DateTime? @db.Timestamptz(6)
   position     Int       @default(1)
   slug         String    @id
   title        String
@@ -500,6 +507,7 @@ model articles {
 }
 
 model jobs {
+  deleted_at   DateTime? @db.Timestamptz(6)
   id            String       @id
   title         String
   company       String
@@ -540,6 +548,7 @@ model saved_jobs {
 }
 
 model resources {
+  deleted_at   DateTime? @db.Timestamptz(6)
   position     Int                @default(1)
   id           String             @id
   title        String

@@ -8,7 +8,7 @@
 | admin | Learner access plus the capabilities assigned by a superadmin |
 | superadmin | All capabilities plus account access management and the audit log |
 
-The Users screen lets a superadmin promote or demote accounts, suspend and restore sign-in, and select admin permissions individually. New promotions start with all five selected. Review those selections before saving. The choices cover content (including course writes), users (directory), analytics (aggregate activity), support (including contact messages), and billing (payment reports). Ordinary accounts cannot receive administrative permissions. This interface cannot create or edit other superadmins.
+The Users screen lets a superadmin promote or demote accounts, suspend and restore sign-in, and select admin permissions individually. New promotions start with no permissions selected. Grant all content collections or select courses, lessons, problems, articles, resources, jobs, interviews and quizzes individually. Users, analytics, support and billing remain separate. Ordinary accounts cannot receive administrative permissions. This interface cannot create or edit other superadmins.
 
 Each access edit uses an optimistic version check and invalidates the account's sessions in the same transaction. The next protected request checks the actual database session and permissions. Password changes revoke all sessions as well. Only the opaque session ID and account ID are used from an access token. A signed refresh token is single-use.
 
@@ -24,6 +24,9 @@ Use the server project root. Confirm the provider, project, database name, backu
 6. Run `npm run build`, start the API, then check sign-in, access to another learner's data being denied, the Users page and payment reports with a test account. Verify the old owner connection is no longer used by any deployment.
 
 The migration writes .env.runtime.local before commit to allow recovery if a managed service blocks a new login. If a failure occurs after staging, check the migration marker backendstack-05-access in public._migrations before retrying. If committed, keep the staged credentials and resolve the connection or file error. Never print secret files or put them in Git. Do not switch the API back to an owner login.
+
+## Content Library
+After installing access controls run `npm run library:install` to dry-run the database changes, then `npm run library:install -- --apply`. Existing content grants include all eight collections. Superadmins manage grants in Users & permissions. Use the collection tabs at /content to create and edit drafts, publish, move to Trash or restore as draft. Trashed rows retain their IDs and reserved slugs and positions. Restore does not republish. Published lessons and course quizzes also require a published parent course to appear to learners. The app cannot permanently delete content, including when the acting account is a superadmin.
 
 ## Enforcement and tests
 

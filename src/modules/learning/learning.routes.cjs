@@ -7,6 +7,7 @@ const { scopedQuery } = require('../../config/session.cjs');
 const { requirePermission, superadminOnly, permissions } = require('../../middlewares/admin.middleware.cjs');
 const { sendSuccess, sendError } = require('../../utils/response.cjs');
 const { learning, requireValue, uuid } = require('./learning.cjs');
+const { contentRoutes } = require('./content.cjs');
 
 function handle(query) {
   return async (req, res) => {
@@ -138,15 +139,7 @@ function routes(pool) {
   router.get('/admin/users', requirePermission('users'), handle(() => rows(`
     SELECT id AS "ID", name AS "Name", email AS "Email", role AS "Role",
       to_char(created_at, 'YYYY-MM-DD') AS "Joined" FROM users ORDER BY id DESC LIMIT 100`)));
-  router.get('/admin/content', requirePermission('content'), handle(() => rows(`
-    SELECT 'Courses' AS "Collection", count(*) AS "Total", count(*) FILTER (WHERE is_published) AS "Published" FROM courses
-    UNION ALL SELECT 'Lessons', count(*), count(*) FILTER (WHERE is_published) FROM lessons
-    UNION ALL SELECT 'Problems', count(*), count(*) FILTER (WHERE is_published) FROM practice_problems
-    UNION ALL SELECT 'Articles', count(*), count(*) FILTER (WHERE published_at <= now()) FROM articles
-    UNION ALL SELECT 'Resources', count(*), count(*) FILTER (WHERE is_published) FROM resources
-    UNION ALL SELECT 'Jobs', count(*), count(*) FILTER (WHERE is_published) FROM jobs
-    UNION ALL SELECT 'Interviews', count(*), count(*) FILTER (WHERE is_published) FROM interview_questions
-    UNION ALL SELECT 'Quizzes', count(*), count(*) FILTER (WHERE is_published) FROM quizzes`)));
+  contentRoutes(router, pool, handle);
   router.get('/admin/learning', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.learning_report()')));
   router.get('/admin/lessons', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.lesson_report()')));
   router.get('/admin/analytics', requirePermission('analytics'), handle(() => rows('SELECT * FROM bs.analytics()')));

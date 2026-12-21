@@ -9,6 +9,8 @@
     "content:install": "node prisma/curriculum/install.cjs",
     "content:verify": "node prisma/design/verify.cjs",
     "security:install": "node prisma/design/access-install.cjs",
+    "library:install": "node prisma/design/resources-install.cjs",
+    "resources:install": "node prisma/design/resources-install.cjs",
     "dev:server": "node src/server.cjs",
     "dev": "nodemon src/server.cjs",
     "build": "prisma generate",

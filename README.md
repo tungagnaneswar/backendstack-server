@@ -91,6 +91,10 @@ tests/                       # Isolated authorization, session, installation, an
    # Dry-run / apply curriculum installation
    npm run content:install
    npm run content:install -- --apply
+
+   # Enable collection permissions, recoverable Trash and audit logging after security:install
+   npm run library:install
+   npm run library:install -- --apply
    ```
 
 4. **Start the API server**
@@ -164,6 +168,7 @@ mvn test
 | `npm test` | Run authorization, session, TLS/installation, and webhook tests (`node --test tests/*.test.cjs`) |
 | `npm run security:install` | Dry-run (or `-- --apply`) database role & access-control installer |
 | `npm run content:install` | Dry-run (or `-- --apply`) curriculum installer |
+| `npm run library:install` | Dry-run the Content Library migration or commit with `-- --apply` |
 | `npm run content:verify` | Run full catalog, curriculum, auth, quiz, and report verification against PGlite |
 | `npm run content:examples` | Verify Java curriculum snippets and practice references (requires JDK 21) |
 
