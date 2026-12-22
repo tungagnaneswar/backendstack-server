@@ -197,7 +197,8 @@ async function verify() {
     await db.transaction(async tx => {
       const connection = { query: (sql,args) => sql.includes('CREATE FUNCTION bs.submit_quiz') ? tx.exec(sql) : tx.query(sql,args) };
       const result = await install(connection);
-      assert.equal(result.modules,20);
+      assert.equal(result.reservation.modules,20);
+      assert.deepEqual(result.databases, { modules: 2, newLessons: 14, quizzes: 2 });
       assert((await install(connection)).alreadyInstalled);
     });
     await db.transaction(tx => require('./resources-install.cjs').install(tx));
@@ -240,11 +241,23 @@ async function verify() {
     // Check lesson links against the catalog visible to a learner, including
     // destinations imported by earlier migrations and the incident sidebars.
     const destinations = new Set(['/quizzes', '/interview-prep', '/labs/reservation-lab.zip', '/practice']);
-    for (const course of path) {
+    for (const course of courses) {
       for (const lesson of course.lessons) destinations.add('/courses/' + course.slug + '/' + lesson.slug);
     }
     for (const p of await api.practice()) destinations.add('/practice/' + p.track + '/' + p.id);
-    for (const lesson of [...plan.lessons, ...plan.extensions]) {
+    const added = [];
+    for (const track of require('../curriculum/database-courses.cjs').courses) {
+      const course = courses.find(c => c.slug === track.slug);
+      assert.deepEqual(course.lessons.map(l => l.slug), track.lessons.map(l => l.slug));
+      for (const source of track.lessons) {
+        const lesson = await api.lesson(track.slug, source.slug);
+        assert.equal(lesson.title, source.title);
+        assert.deepEqual(lesson.sections.map(s => s.id), ['concept', 'experiment', 'review']);
+        assert(lesson.sections[1].content.includes(source.code));
+        added.push(lesson);
+      }
+    }
+    for (const lesson of [...plan.lessons, ...plan.extensions, ...added]) {
       for (const section of lesson.sections) {
         for (const [, href] of section.content.matchAll(/\]\((\/[^)]+)\)/g)) {
           assert(destinations.has(href), lesson.slug + ' points to missing content at ' + href);

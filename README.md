@@ -91,7 +91,7 @@ tests/                       # Isolated authorization, session, installation, an
    # Apply during cutover
    npm run security:install -- --apply
 
-   # Dry-run / apply curriculum installation
+   # Dry-run / apply the Java curriculum and PostgreSQL and MongoDB courses
    npm run content:install
    npm run content:install -- --apply
 

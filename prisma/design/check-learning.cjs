@@ -83,7 +83,18 @@ async function checkLearning(db) {
     await post('/contact', { firstName: 'Ada', message: 'Test', email: 'bad' }, 400);
     await request('/contact', { user: 0, method: 'POST', body: { firstName: 'Ada', message: 'Test', email: 'a@example.test' } });
     const quizzes=await request('/quizzes');
-    assert.equal(quizzes.length,20);
+    assert.equal(quizzes.length,22);
+    const answers = { PostgreSQL: [1, 0, 2, 1, 0], MongoDB: [2, 0, 1, 1, 2] };
+    for (const [course, choices] of Object.entries(answers)) {
+      const quiz = quizzes.find(item => item.Course === course);
+      const url = '/quizzes/' + quiz.id;
+      const questions = await request(url);
+      assert.equal(questions.length, 5);
+      assert(questions.every(q => q.correct_index === undefined && q.explanation === undefined));
+      const result = await post(url, { choices });
+      assert.equal(result.score, 5);
+      assert(result.review.every(item => item.explanation));
+    }
     const quizPath='/quizzes/'+quizzes[0].id;
     const prompts=await request(quizPath);
     assert(prompts.length && prompts.every(q=>q.correct_index===undefined && q.explanation===undefined));

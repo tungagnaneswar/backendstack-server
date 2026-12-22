@@ -5,6 +5,7 @@ const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const { build } = require('./catalog.cjs');
 const articles = require('./incidents.cjs');
+const { installDatabaseCourses } = require('./database-courses.cjs');
 const marker = 'backendstack-06-reservation-curriculum';
 
 // Identifiers only come from the hardcoded table names and first-party row
@@ -19,7 +20,7 @@ async function insert(db,table,rows) {
   assert.equal(result.rowCount ?? result.affectedRows,rows.length,table);
 }
 
-async function install(db) {
+async function installReservation(db) {
   const { tracks, javaOrder, lessons, extensions, quizzes, questions, exercises } = build();
   await db.query("SET LOCAL lock_timeout='5s'");
   await db.query("SET LOCAL statement_timeout='30s'");
@@ -109,6 +110,13 @@ async function install(db) {
   return {...check.rows[0],newLessons:fresh.length,extended:extensions.length,practice:exercises.length,
     articles:articles.length,quizzes:quizRows.length,interviews:questions.length};
 }
+async function install(db) {
+  // Each release has its own marker so existing installations can advance.
+  const reservation = await installReservation(db);
+  const databases = await installDatabaseCourses(db, insert);
+  return { reservation, databases, alreadyInstalled: !!(reservation.alreadyInstalled && databases.alreadyInstalled) };
+}
+
 async function main() {
   require('dotenv').config({quiet:true});
   const pool=require('../../src/config/migrations.cjs');
