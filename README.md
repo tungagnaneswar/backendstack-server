@@ -1,4 +1,4 @@
-# BackendStack Java Spring Boot Server (`backendstack-server-java`)
+# BackendStack Java Spring Boot Server (`backendstack-server`)
 
 Production-grade Java 21 + Spring Boot 3.5 + Spring Data JPA + Lombok backend powering `backendstack-client` (Next.js) with PostgreSQL Row-Level Security (RLS) and configurable AI Voice Interview personalities.
 
@@ -46,7 +46,7 @@ src/main/java/com/example/backendstack/
 2. Build and run on port `5000`:
    ```bash
    mvn clean package
-   java -jar target/backendstack-server-java-1.0.0.jar
+   java -jar target/backendstack-server-1.0.0.jar
    ```
 3. In `backendstack-client`:
    ```bash

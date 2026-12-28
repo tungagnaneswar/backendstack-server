@@ -1,6 +1,6 @@
 spring:
   application:
-    name: backendstack-server-java
+    name: backendstack-server
   jpa:
     open-in-view: false
     hibernate:

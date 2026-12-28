@@ -12,9 +12,9 @@
     </parent>
 
     <groupId>com.example</groupId>
-    <artifactId>backendstack-server-java</artifactId>
+    <artifactId>backendstack-server</artifactId>
     <version>1.0.0</version>
-    <name>backendstack-server-java</name>
+    <name>backendstack-server</name>
     <description>Spring Boot API for BackendStack with PostgreSQL RLS and hardened JWT cookie auth</description>
 
     <properties>

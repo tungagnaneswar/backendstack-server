@@ -57,6 +57,7 @@ public final class DotEnvLoader {
     private static Path resolveEnvPath() {
         for (Path candidate : List.of(
                 Path.of(".env"),
+                Path.of("backendstack-server", ".env"),
                 Path.of("backendstack-server-java", ".env")
         )) {
             if (Files.isRegularFile(candidate)) {

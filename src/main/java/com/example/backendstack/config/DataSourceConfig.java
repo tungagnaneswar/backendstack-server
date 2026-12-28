@@ -148,6 +148,7 @@ public class DataSourceConfig {
             String trimmed = db.caFile().trim();
             for (Path candidate : java.util.List.of(
                     Path.of(trimmed),
+                    Path.of("backendstack-server", trimmed),
                     Path.of("backendstack-server-java", trimmed)
             )) {
                 if (Files.isRegularFile(candidate)) {

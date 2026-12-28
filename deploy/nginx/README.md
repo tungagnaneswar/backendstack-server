@@ -14,7 +14,7 @@ Browser over HTTPS
 
 ## Production Setup
 
-1. **Java Spring Boot (`backendstack-server-java`)**:
+1. **Java Spring Boot (`backendstack-server`)**:
    ```dotenv
    NODE_ENV=production
    BEHIND_NGINX=true
@@ -26,7 +26,7 @@ Browser over HTTPS
    Build and run:
    ```bash
    mvn clean package
-   java -jar target/backendstack-server-java-1.0.0.jar
+   java -jar target/backendstack-server-1.0.0.jar
    ```
 
 2. **Next.js (`backendstack-client`)**:
