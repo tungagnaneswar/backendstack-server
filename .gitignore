@@ -1,25 +1,14 @@
-# dependencies
-node_modules/
-/.pnp
-.pnp.*
-
-# testing
-/coverage
-
-# environment files
+target/
+.mvn/wrapper/maven-wrapper.jar
 .env
-.env*.local
-.env.local
-
-# misc
-.DS_Store
+.env.*
+!.env.example
 *.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# prisma
-/src/generated/prisma
+*.key
+*.crt
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+logs/

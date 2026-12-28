@@ -1,0 +1,102 @@
+package com.example.backendstack;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.lessThan;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class VoiceInterviewTest extends BaseApiIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void statusReportsUnconfiguredRealtimeGracefullyInTestProfile() throws Exception {
+        mockMvc.perform(get("/api/interview/voice/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.realtimeEnabled").value(false))
+                .andExpect(jsonPath("$.data.mode").value("hybrid-local-coach"));
+    }
+
+    @Test
+    void evaluateDistinguishesStrongTechnicalAnswerFromVagueAnswer() throws Exception {
+        String strongPayload = """
+                {
+                  "question": "How does ConcurrentHashMap achieve thread safety?",
+                  "category": "Java Concurrency",
+                  "expectedKeyPoints": [
+                    "Compare-And-Swap (CAS) on empty bins and synchronized per-bin head node locking",
+                    "Volatile node values and weakly consistent iterators without ConcurrentModificationException",
+                    "Trade-off versus Collections.synchronizedMap coarse lock contention"
+                  ],
+                  "suggestedAnswer": "ConcurrentHashMap uses CAS for empty buckets and synchronizes only the head node of non-empty buckets with volatile reads.",
+                  "transcript": "First, ConcurrentHashMap avoids locking the entire map unlike synchronizedMap. For empty buckets it uses lock-free CAS operations, and on collisions it synchronizes only the head node of that specific bin. Because values and next pointers are volatile, readers see updates without blocking, and iterators are weakly consistent instead of throwing ConcurrentModificationException.",
+                  "durationSeconds": 28
+                }
+                """;
+
+        mockMvc.perform(post("/api/interview/voice/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(strongPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.overallScore").value(greaterThan(70)))
+                .andExpect(jsonPath("$.data.coveredKeyPoints.length()").value(greaterThan(1)))
+                .andExpect(jsonPath("$.data.engine").value("rubric-nlp"));
+
+        String weakPayload = """
+                {
+                  "question": "How does ConcurrentHashMap achieve thread safety?",
+                  "category": "Java Concurrency",
+                  "expectedKeyPoints": [
+                    "Compare-And-Swap (CAS) on empty bins and synchronized per-bin head node locking",
+                    "Volatile node values and weakly consistent iterators"
+                  ],
+                  "transcript": "uh maybe I am not sure",
+                  "durationSeconds": 10
+                }
+                """;
+
+        mockMvc.perform(post("/api/interview/voice/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(weakPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.overallScore").value(lessThan(45)))
+                .andExpect(jsonPath("$.data.missedKeyPoints.length()").value(2));
+    }
+
+    @Test
+    void followUpProbesUncoveredRubricConcept() throws Exception {
+        String payload = """
+                {
+                  "question": "Explain database transaction isolation levels.",
+                  "category": "SQL & Databases",
+                  "expectedKeyPoints": [
+                    "Dirty reads, non-repeatable reads, and phantom reads",
+                    "MVCC snapshot isolation versus locking overhead"
+                  ],
+                  "conversation": [
+                    { "role": "candidate", "text": "Isolation prevents dirty reads and keeps transactions separated from each other when running concurrently." }
+                  ],
+                  "durationSeconds": 12
+                }
+                """;
+
+        mockMvc.perform(post("/api/interview/voice/follow-up")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.shouldFollowUp").value(true))
+                .andExpect(jsonPath("$.data.missingTopics.length()").value(greaterThan(0)));
+    }
+}

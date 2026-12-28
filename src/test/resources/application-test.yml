@@ -1,0 +1,21 @@
+app:
+  env: test
+  client-url: http://localhost:3000
+  db:
+    enabled: false
+  security:
+    verify-db-privileges: false
+    jwt-secret: test-access-secret-key-at-least-32-bytes-long-123456
+    jwt-refresh-secret: test-refresh-secret-key-at-least-32-bytes-long-7890
+  razorpay:
+    key-id: rzp_test_key
+    key-secret: rzp_test_secret_1234567890
+    webhook-secret: ""
+  gemini:
+    api-key: ""
+  openai:
+    api-key: ""
+    realtime-model: gpt-realtime-2.1
+    realtime-transcription-model: gpt-live-transcribe
+    chat-model: gpt-4o-mini
+    timeout-ms: 5000
