@@ -43,8 +43,8 @@ public class LessonCompletion {
     public static class Id implements Serializable {
 
         private static final long serialVersionUID = 1L;
-        @Column(name = "user_id", nullable = false)
-        private Integer userId;
+        @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+        private UUID userId;
 
         @Column(name = "lesson_id", nullable = false, columnDefinition = "uuid")
         private UUID lessonId;

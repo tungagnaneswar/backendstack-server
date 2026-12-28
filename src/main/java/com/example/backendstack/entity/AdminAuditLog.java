@@ -25,8 +25,8 @@ public class AdminAuditLog {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
-    @Column(name = "actor_id")
-    private Integer actorId;
+    @Column(name = "actor_id", columnDefinition = "uuid")
+    private UUID actorId;
 
     @Column(name = "action", nullable = false)
     private String action;

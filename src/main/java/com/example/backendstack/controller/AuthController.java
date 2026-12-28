@@ -1,21 +1,29 @@
 package com.example.backendstack.controller;
 
-import lombok.RequiredArgsConstructor;
 import com.example.backendstack.config.AppProperties;
 import com.example.backendstack.constants.SecurityConstants;
 import com.example.backendstack.dto.ApiResponse;
 import com.example.backendstack.dto.AuthDtos.AuthUserResponse;
+import com.example.backendstack.dto.AuthDtos.ForgotPasswordRequest;
 import com.example.backendstack.dto.AuthDtos.LoginRequest;
 import com.example.backendstack.dto.AuthDtos.RefreshResponse;
 import com.example.backendstack.dto.AuthDtos.RegisterRequest;
+import com.example.backendstack.dto.AuthDtos.RegisterResponse;
+import com.example.backendstack.dto.AuthDtos.ResendVerificationRequest;
+import com.example.backendstack.dto.AuthDtos.ResetPasswordRequest;
 import com.example.backendstack.dto.AuthDtos.TokenBundle;
 import com.example.backendstack.dto.AuthDtos.UserResponse;
+import com.example.backendstack.dto.AuthDtos.VerifyEmailRequest;
+import com.example.backendstack.dto.AuthDtos.VerifyEmailResponse;
 import com.example.backendstack.dto.CommonDtos.MessageResponse;
-import com.example.backendstack.security.UserPrincipal;
 import com.example.backendstack.exception.ApiException;
 import com.example.backendstack.mapper.ProfileMapper;
+import com.example.backendstack.security.UserPrincipal;
 import com.example.backendstack.service.AuthService;
+import com.example.backendstack.service.OnboardingService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -32,7 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
- * Cookie-based JWT authentication endpoints ({@code /api/auth/*}).
+ * Cookie-based JWT authentication, signup email verification, and password reset endpoints ({@code /api/auth/*}).
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -43,6 +51,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final ProfileMapper profileMapper;
+    private final OnboardingService onboardingService;
     private final AppProperties properties;
 
     @PostMapping("/login")
@@ -50,7 +59,7 @@ public class AuthController {
             @RequestBody(required = false) LoginRequest request,
             HttpServletResponse response
     ) {
-        String email = request != null && request.email() != null ? request.email().toLowerCase().trim() : null;
+        String email = normalizeEmail(request != null ? request.email() : null);
         String password = request != null ? request.password() : null;
         if (email == null || email.isEmpty() || password == null || password.isEmpty()) {
             throw ApiException.badRequest("Please provide a valid email address");
@@ -58,36 +67,78 @@ public class AuthController {
 
         TokenBundle bundle = authService.login(email, password);
         addAuthCookies(response, bundle.accessToken(), bundle.refreshToken());
-        return ResponseEntity.ok(ApiResponse.ok(new AuthUserResponse(profileMapper.toUserResponse(bundle.user()))));
+        return ResponseEntity.ok(ApiResponse.ok(new AuthUserResponse(
+                profileMapper.toUserResponse(bundle.user(), bundle.onboardingCompleted()))));
     }
 
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse.SuccessPayload<AuthUserResponse>> register(
+    public ResponseEntity<ApiResponse.SuccessPayload<RegisterResponse>> register(
             @RequestBody(required = false) RegisterRequest request,
             HttpServletResponse response
     ) {
         String rawName = request != null ? request.name() : null;
-        String rawEmail = request != null ? request.email() : null;
+        String email = validateEmail(request != null ? request.email() : null);
         String password = request != null ? request.password() : null;
 
         if (rawName == null || rawName.trim().length() < 2 || rawName.length() > 255) {
             throw ApiException.badRequest("Name must be at least 2 characters long");
         }
-        if (rawEmail == null || rawEmail.length() > 255 || !EMAIL_RX.matcher(rawEmail).matches()) {
-            throw ApiException.badRequest("Please provide a valid email address");
-        }
-        if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw ApiException.badRequest("Password must be at least 8 characters and at most 72 bytes");
-        }
+        validatePasswordStrength(password);
 
-        TokenBundle bundle = authService.register(
-                rawName.trim(),
-                rawEmail.toLowerCase().trim(),
-                password
-        );
-        addAuthCookies(response, bundle.accessToken(), bundle.refreshToken());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(new AuthUserResponse(profileMapper.toUserResponse(bundle.user()))));
+        clearAuthCookies(response);
+        RegisterResponse result = authService.register(rawName.trim(), email, password);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(result));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<ApiResponse.SuccessPayload<VerifyEmailResponse>> verifyEmail(
+            @RequestBody(required = false) VerifyEmailRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String token = request != null ? request.token() : null;
+        VerifyEmailResponse result = authService.verifyEmail(token, extractClientIp(httpRequest));
+        return ResponseEntity.ok(ApiResponse.ok(result));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<ApiResponse.SuccessPayload<MessageResponse>> resendVerification(
+            @RequestBody(required = false) ResendVerificationRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String email = validateEmail(request != null ? request.email() : null);
+        authService.resendVerification(email, extractClientIp(httpRequest));
+        return ResponseEntity.ok(ApiResponse.ok(new MessageResponse(
+                "If your email is registered and unverified, a verification link has been sent."
+        )));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse.SuccessPayload<MessageResponse>> forgotPassword(
+            @RequestBody(required = false) ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String email = validateEmail(request != null ? request.email() : null);
+        authService.requestPasswordReset(email, extractClientIp(httpRequest));
+        return ResponseEntity.ok(ApiResponse.ok(new MessageResponse(
+                "If an account with that email exists, a password reset link has been sent."
+        )));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse.SuccessPayload<MessageResponse>> resetPassword(
+            @RequestBody(required = false) ResetPasswordRequest request,
+            HttpServletResponse response,
+            HttpServletRequest httpRequest
+    ) {
+        String token = request != null ? request.token() : null;
+        String password = request != null ? request.password() : null;
+        validatePasswordStrength(password);
+
+        authService.resetPassword(token, password, extractClientIp(httpRequest));
+        clearAuthCookies(response);
+        return ResponseEntity.ok(ApiResponse.ok(new MessageResponse(
+                "Password updated successfully. Please sign in with your new password."
+        )));
     }
 
     @PostMapping("/refresh")
@@ -107,7 +158,8 @@ public class AuthController {
     public ResponseEntity<ApiResponse.SuccessPayload<UserResponse>> me(
             @AuthenticationPrincipal UserPrincipal user
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(profileMapper.toUserResponse(user)));
+        return ResponseEntity.ok(ApiResponse.ok(
+                profileMapper.toUserResponse(user, onboardingService.isCompleted(user.id()))));
     }
 
     @PostMapping("/logout")
@@ -122,6 +174,33 @@ public class AuthController {
             throw ApiException.serviceUnavailable("Unable to revoke session.");
         }
         return ResponseEntity.ok(ApiResponse.ok(new MessageResponse("Logged out successfully")));
+    }
+
+    private static String normalizeEmail(String rawEmail) {
+        return rawEmail != null ? rawEmail.toLowerCase().trim() : null;
+    }
+
+    private static String validateEmail(String rawEmail) {
+        if (rawEmail == null || rawEmail.length() > 255 || !EMAIL_RX.matcher(rawEmail.trim()).matches()) {
+            throw ApiException.badRequest("Please provide a valid email address");
+        }
+        return rawEmail.toLowerCase().trim();
+    }
+
+    private static void validatePasswordStrength(String password) {
+        if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw ApiException.badRequest("Password must be at least 8 characters and at most 72 bytes");
+        }
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        if (properties.behindNginx()) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                return forwarded.split(",", 2)[0].trim();
+            }
+        }
+        return request.getRemoteAddr();
     }
 
     private void addAuthCookies(HttpServletResponse response, String accessToken, String refreshToken) {

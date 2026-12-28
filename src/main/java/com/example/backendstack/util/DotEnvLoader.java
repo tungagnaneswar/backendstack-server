@@ -18,7 +18,8 @@ public final class DotEnvLoader {
     private static final List<String> SECRET_KEYS = List.of(
             "JWT_SECRET", "JWT_REFRESH_SECRET",
             "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET",
-            "GEMINI_API_KEY", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"
+            "GEMINI_API_KEY", "OPENAI_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+            "BREVO_API_KEY", "RESEND_API_KEY", "SENDGRID_API_KEY"
     );
 
     private DotEnvLoader() {

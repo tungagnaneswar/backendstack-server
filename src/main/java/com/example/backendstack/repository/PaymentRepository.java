@@ -18,7 +18,7 @@ import java.util.UUID;
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
-    Optional<Payment> findByRazorpayOrderIdAndUserId(String razorpayOrderId, Integer userId);
+    Optional<Payment> findByRazorpayOrderIdAndUserId(String razorpayOrderId, UUID userId);
 
     Optional<Payment> findByRazorpayOrderId(String razorpayOrderId);
 
@@ -39,7 +39,7 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             WHERE p.userId = :userId
             ORDER BY p.createdAt DESC
             """)
-    List<Map<String, Object>> findHistoryByUserId(@Param("userId") Integer userId);
+    List<Map<String, Object>> findHistoryByUserId(@Param("userId") UUID userId);
 
     @Query("""
             SELECT new map(

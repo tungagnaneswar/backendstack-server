@@ -12,10 +12,20 @@ public class ApiException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     private final HttpStatus status;
+    private final String code;
 
     public ApiException(HttpStatus status, String message) {
+        this(status, message, null);
+    }
+
+    public ApiException(HttpStatus status, String message, String code) {
         super(message);
         this.status = status;
+        this.code = code;
+    }
+
+    public static ApiException forbidden(String message, String code) {
+        return new ApiException(HttpStatus.FORBIDDEN, message, code);
     }
 
     public static ApiException badRequest(String message) {

@@ -20,9 +20,9 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
 
     @Modifying
     @Query("UPDATE UserSubscription s SET s.status = 'expired', s.updatedAt = :now WHERE s.userId = :userId AND s.status = 'active'")
-    int expireActiveForUser(@Param("userId") Integer userId, @Param("now") Instant now);
+    int expireActiveForUser(@Param("userId") UUID userId, @Param("now") Instant now);
 
-    Optional<UserSubscription> findByIdAndUserIdAndStatus(UUID id, Integer userId, String status);
+    Optional<UserSubscription> findByIdAndUserIdAndStatus(UUID id, UUID userId, String status);
 
     @Query("""
             SELECT new map(
@@ -48,7 +48,7 @@ public interface UserSubscriptionRepository extends JpaRepository<UserSubscripti
             ORDER BY s.createdAt DESC
             """)
     java.util.List<Map<String, Object>> findActiveSubscriptionDetails(
-            @Param("userId") Integer userId,
+            @Param("userId") UUID userId,
             @Param("now") Instant now
     );
 }

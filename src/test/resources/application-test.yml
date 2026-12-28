@@ -19,3 +19,11 @@ app:
     realtime-transcription-model: gpt-live-transcribe
     chat-model: gpt-4o-mini
     timeout-ms: 5000
+  email:
+    provider: console
+    from: test@example.test
+    from-name: BackendStack Test
+    frontend-url: http://localhost:3000
+    verification-ttl-minutes: 1440
+    reset-ttl-minutes: 30
+    timeout-ms: 5000

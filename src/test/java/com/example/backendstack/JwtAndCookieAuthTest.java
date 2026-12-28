@@ -2,6 +2,7 @@ package com.example.backendstack;
 
 import com.example.backendstack.entity.AuthEntities.AuthRecord;
 import com.example.backendstack.entity.AuthEntities.AuthSubject;
+import com.example.backendstack.entity.AuthEntities.VerificationTarget;
 import com.example.backendstack.util.CryptoUtil;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -43,13 +45,14 @@ class JwtAndCookieAuthTest extends BaseApiIntegrationTest {
     void loginSetsHttpOnlyCookiesAndRefreshRotatesSession() throws Exception {
         String rawPassword = "StrongPassword123!";
         String hash = passwordEncoder.encode(rawPassword);
+        UUID adminId = UUID.randomUUID();
 
         when(authCredentials.lookup("admin@example.test"))
-                .thenReturn(Optional.of(new AuthRecord(7, hash, 0)));
-        when(authCredentials.issue(eq(7), eq(0), any(UUID.class), anyString(), isNull())).thenReturn(true);
-        when(authCredentials.issue(eq(7), eq(0), any(UUID.class), anyString(), anyString())).thenReturn(true);
+                .thenReturn(Optional.of(new AuthRecord(adminId, hash, 0, true)));
+        when(authCredentials.issue(eq(adminId), eq(0), any(UUID.class), anyString(), isNull())).thenReturn(true);
+        when(authCredentials.issue(eq(adminId), eq(0), any(UUID.class), anyString(), anyString())).thenReturn(true);
 
-        mockDbUser(7, "admin@example.test", "Test Admin", "admin", List.of("users"));
+        mockDbUser(adminId, "admin@example.test", "Test Admin", "admin", List.of("users"));
 
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -57,6 +60,7 @@ class JwtAndCookieAuthTest extends BaseApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-store"))
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.user.id").value(adminId.toString()))
                 .andExpect(jsonPath("$.data.user.role").value("admin"))
                 .andExpect(jsonPath("$.data.user.permissions[0]").value("users"))
                 .andReturn();
@@ -90,19 +94,23 @@ class JwtAndCookieAuthTest extends BaseApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
 
+        UUID aliceId = UUID.randomUUID();
         when(authCredentials.register(eq("Alice"), eq("alice@example.test"), anyString()))
-                .thenReturn(new AuthSubject(42, 0));
-        when(authCredentials.issue(eq(42), anyInt(), any(UUID.class), anyString(), isNull())).thenReturn(true);
-        mockDbUser(42, "alice@example.test", "Alice", "user", List.of());
+                .thenReturn(new AuthSubject(aliceId, 0));
+        when(authCredentials.createEmailVerification(eq(aliceId), anyString(), anyInt()))
+                .thenReturn(Optional.of(new VerificationTarget("Alice", "alice@example.test")));
 
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Alice\",\"email\":\"ALICE@example.test\",\"password\":\"ValidPass123!\",\"role\":\"superadmin\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.user.role").value("user"))
+                .andExpect(jsonPath("$.data.verificationRequired").value(true))
+                .andExpect(jsonPath("$.data.email").value("alice@example.test"))
                 .andReturn();
 
         assertEquals(201, result.getResponse().getStatus());
+        Cookie access = extractCookie(result.getResponse().getHeaders("Set-Cookie"), "accessToken");
+        assertTrue(access == null || access.getValue().isEmpty());
     }
 
     private static Cookie extractCookie(List<String> headers, String name) {

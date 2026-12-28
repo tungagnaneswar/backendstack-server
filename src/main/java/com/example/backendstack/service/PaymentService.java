@@ -80,7 +80,7 @@ public class PaymentService {
                 .toList();
     }
 
-    public OrderCreatedResponse createOrder(int userId, UUID planId) {
+    public OrderCreatedResponse createOrder(UUID userId, UUID planId) {
         SubscriptionPlan plan = planRepository.findByIdAndIsActiveTrue(planId)
                 .orElseThrow(() -> ApiException.notFound("Subscription plan not found or inactive."));
 
@@ -88,7 +88,7 @@ public class PaymentService {
         long amountPaise = priceInr.multiply(BigDecimal.valueOf(100))
                 .setScale(0, RoundingMode.HALF_UP)
                 .longValue();
-        String receipt = "receipt_" + String.valueOf(userId).substring(0, Math.min(8, String.valueOf(userId).length()))
+        String receipt = "receipt_" + userId.toString().substring(0, 8)
                 + "_" + System.currentTimeMillis();
 
         // Provider network call stays outside DB transaction.
@@ -119,7 +119,7 @@ public class PaymentService {
     }
 
     @Transactional
-    public VerifyPaymentResponse verifyAndActivate(int userId, VerifyPaymentRequest request) {
+    public VerifyPaymentResponse verifyAndActivate(UUID userId, VerifyPaymentRequest request) {
         if (!razorpayClient.isConfigured()) {
             throw ApiException.serviceUnavailable("Payment gateway not configured.");
         }
@@ -234,18 +234,18 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getMySubscription(int userId) {
+    public Map<String, Object> getMySubscription(UUID userId) {
         List<Map<String, Object>> active = subscriptionRepository.findActiveSubscriptionDetails(userId, Instant.now());
         return active.isEmpty() ? null : active.get(0);
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getMyPaymentHistory(int userId) {
+    public List<Map<String, Object>> getMyPaymentHistory(UUID userId) {
         return paymentRepository.findHistoryByUserId(userId);
     }
 
     @Transactional
-    public CancelSubscriptionResponse cancelSubscription(int userId, UUID subscriptionId) {
+    public CancelSubscriptionResponse cancelSubscription(UUID userId, UUID subscriptionId) {
         UserSubscription subscription = subscriptionRepository
                 .findByIdAndUserIdAndStatus(subscriptionId, userId, "active")
                 .orElseThrow(() -> ApiException.notFound("No active subscription found to cancel."));

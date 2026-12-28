@@ -20,18 +20,25 @@ public class ProfileMapper {
                 user.getName(),
                 user.getRole(),
                 user.getPermissions(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.getEmailVerified() == null || Boolean.TRUE.equals(user.getEmailVerified())
         );
     }
 
     public UserResponse toUserResponse(UserPrincipal principal) {
+        return toUserResponse(principal, false);
+    }
+
+    public UserResponse toUserResponse(UserPrincipal principal, boolean onboardingCompleted) {
         return new UserResponse(
                 principal.id(),
                 principal.email(),
                 principal.name(),
                 principal.role(),
                 principal.permissions(),
-                principal.createdAt()
+                principal.createdAt(),
+                onboardingCompleted,
+                principal.emailVerified()
         );
     }
 

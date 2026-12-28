@@ -63,8 +63,9 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
     @Test
     void forgedJwtRoleClaimIsIgnoredAndDbRoleEnforced() throws Exception {
         String sid = UUID.randomUUID().toString();
+        UUID userId = UUID.randomUUID();
         String forgedToken = Jwts.builder()
-                .claim("id", 1)
+                .claim("id", userId.toString())
                 .claim("sid", sid)
                 .claim("type", "access")
                 .claim("role", "superadmin")
@@ -73,7 +74,7 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
                 .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
                 .compact();
 
-        mockDbUser(1, "learner@example.test", "Learner", "user", List.of());
+        mockDbUser(userId, "learner@example.test", "Learner", "user", List.of());
 
         mockMvc.perform(post("/api/courses")
                         .header("Authorization", "Bearer " + forgedToken)
@@ -84,13 +85,13 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
 
         mockMvc.perform(get("/api/learning/admin/access")
                         .header("Authorization", "Bearer " + forgedToken)
-                        .header("X-Account-Id", "1"))
+                        .header("X-Account-Id", userId.toString()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void refreshTokenCannotBeUsedAsAccessToken() throws Exception {
-        String refreshToken = jwtUtil.createRefreshToken(2, UUID.randomUUID().toString(), 0);
+        String refreshToken = jwtUtil.createRefreshToken(UUID.randomUUID(), UUID.randomUUID().toString(), 0);
         mockMvc.perform(get("/api/auth/me")
                         .header("Authorization", "Bearer " + refreshToken))
                 .andExpect(status().isUnauthorized())
@@ -100,8 +101,9 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
     @Test
     void adminWithContentPermissionCannotAccessBillingOrSuperadminRoutes() throws Exception {
         String sid = UUID.randomUUID().toString();
-        String token = jwtUtil.createAccessToken(2, sid);
-        mockDbUser(2, "editor@example.test", "Editor", "admin", List.of("content"));
+        UUID editorId = UUID.randomUUID();
+        String token = jwtUtil.createAccessToken(editorId, sid);
+        mockDbUser(editorId, "editor@example.test", "Editor", "admin", List.of("content"));
 
         when(sessionDb.inTransaction(any())).thenAnswer(inv -> {
             java.util.function.Supplier<?> supplier = inv.getArgument(0);
@@ -112,7 +114,7 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
 
         mockMvc.perform(get("/api/learning/admin/content")
                         .header("Authorization", "Bearer " + token)
-                        .header("X-Account-Id", "2"))
+                        .header("X-Account-Id", editorId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
 
@@ -122,20 +124,39 @@ class SecurityAndAuthorizationTest extends BaseApiIntegrationTest {
 
         mockMvc.perform(get("/api/learning/admin/access")
                         .header("Authorization", "Bearer " + token)
-                        .header("X-Account-Id", "2"))
+                        .header("X-Account-Id", editorId.toString()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void staleAccountHeaderOnLearningRouteReturns409() throws Exception {
         String sid = UUID.randomUUID().toString();
-        String token = jwtUtil.createAccessToken(5, sid);
-        mockDbUser(5, "user5@example.test", "User 5", "user", List.of());
+        UUID userId = UUID.randomUUID();
+        String token = jwtUtil.createAccessToken(userId, sid);
+        mockDbUser(userId, "user5@example.test", "User 5", "user", List.of());
 
         mockMvc.perform(get("/api/learning")
                         .header("Authorization", "Bearer " + token)
-                        .header("X-Account-Id", "999"))
+                        .header("X-Account-Id", UUID.randomUUID().toString()))
                 .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void legacyIntegerJwtIdClaimIsRejectedWith401() throws Exception {
+        String sid = UUID.randomUUID().toString();
+        String legacyToken = Jwts.builder()
+                .claim("id", 5)
+                .claim("sid", sid)
+                .claim("type", "access")
+                .issuedAt(new Date())
+                .expiration(Date.from(Instant.now().plusSeconds(300)))
+                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS256)
+                .compact();
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + legacyToken))
+                .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
     }
 }

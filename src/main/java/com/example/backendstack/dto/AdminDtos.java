@@ -1,6 +1,7 @@
 package com.example.backendstack.dto;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Typed request and response DTOs for superadmin & admin endpoints.
@@ -19,7 +20,7 @@ public final class AdminDtos {
     }
 
     public record AccessAccountResponse(
-            int id,
+            UUID id,
             String name,
             String email,
             String role,

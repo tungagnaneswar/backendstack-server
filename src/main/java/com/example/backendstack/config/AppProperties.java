@@ -18,10 +18,36 @@ public record AppProperties(
         Razorpay razorpay,
         Gemini gemini,
         OpenAi openai,
-        Interview interview
+        Interview interview,
+        Email email
 ) {
     public boolean isProduction() {
         return "production".equalsIgnoreCase(env);
+    }
+
+    public String resolveFrontendBaseUrl() {
+        if (email != null && email.frontendUrl() != null && !email.frontendUrl().isBlank()) {
+            return stripTrailingSlash(email.frontendUrl().trim());
+        }
+        List<String> origins = allowedOrigins();
+        if (isProduction()) {
+            for (String origin : origins) {
+                if (!origin.contains("localhost") && !origin.contains("127.0.0.1")) {
+                    return stripTrailingSlash(origin);
+                }
+            }
+        } else {
+            for (String origin : origins) {
+                if (origin.contains("localhost") || origin.contains("127.0.0.1")) {
+                    return stripTrailingSlash(origin);
+                }
+            }
+        }
+        return origins.isEmpty() ? "http://localhost:3000" : stripTrailingSlash(origins.get(0));
+    }
+
+    private static String stripTrailingSlash(String url) {
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     public List<String> allowedOrigins() {
@@ -97,6 +123,20 @@ public record AppProperties(
 
     public record Interview(
             String personalitiesLocation
+    ) {
+    }
+
+    public record Email(
+            String provider,
+            String from,
+            String fromName,
+            String frontendUrl,
+            String brevoApiKey,
+            String resendApiKey,
+            String sendgridApiKey,
+            int verificationTtlMinutes,
+            int resetTtlMinutes,
+            int timeoutMs
     ) {
     }
 }

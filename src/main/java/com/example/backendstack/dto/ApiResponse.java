@@ -16,13 +16,17 @@ public final class ApiResponse {
     }
 
     public static ErrorPayload error(String message) {
-        return new ErrorPayload(false, message);
+        return new ErrorPayload(false, message, null);
+    }
+
+    public static ErrorPayload error(String message, String code) {
+        return new ErrorPayload(false, message, code);
     }
 
     public record SuccessPayload<T>(boolean success, T data) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record ErrorPayload(boolean success, String error) {
+    public record ErrorPayload(boolean success, String error, String code) {
     }
 }

@@ -24,7 +24,7 @@ WHERE role = 'admin';
 
 -- Resolve the opaque session ID inside the current transaction. Missing,
 -- expired and revoked sessions have no account and no private rows.
-CREATE FUNCTION bs.actor() RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER
+CREATE FUNCTION bs.actor() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $$
   SELECT u.id FROM public.user_tokens t JOIN public.users u ON u.id=t.user_id
   WHERE t.id = nullif(current_setting('bs.session', true), '')::uuid
@@ -39,17 +39,17 @@ $$;
 -- Only the server's authentication service calls these functions. No direct
 -- table grants for session secrets, password hashes or role assignments.
 CREATE FUNCTION bs.lookup(login_email text)
-RETURNS TABLE(id int, password varchar, access_version int)
+RETURNS TABLE(id uuid, password varchar, access_version int)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT id,password,access_version FROM public.users WHERE email=login_email AND NOT suspended
 $$;
 CREATE FUNCTION bs.register(display_name text, login_email text, hash text)
-RETURNS TABLE(id int, access_version int)
+RETURNS TABLE(id uuid, access_version int)
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   INSERT INTO public.users(name,email,password) VALUES(display_name,login_email,hash)
   RETURNING id,access_version
 $$;
-CREATE FUNCTION bs.issue(uid int, version int, sid uuid, digest text, old_digest text)
+CREATE FUNCTION bs.issue(uid uuid, version int, sid uuid, digest text, old_digest text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM FROM public.users WHERE id=uid AND access_version=version AND NOT suspended FOR UPDATE;
@@ -73,7 +73,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 CREATE FUNCTION bs.change_password(previous text, replacement text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE uid int := bs.actor();
+DECLARE uid uuid := bs.actor();
 BEGIN
   UPDATE public.users SET password=replacement, access_version=access_version+1
     WHERE id=uid AND password=previous;
@@ -84,9 +84,9 @@ END $$;
 
 -- Lock and check the old version to prevent concurrent edits overwriting one
 -- another. Superadmins may only manage learners and admins.
-CREATE FUNCTION bs.set_access(target int, version int, new_role text, grants text[], disabled boolean)
+CREATE FUNCTION bs.set_access(target uuid, version int, new_role text, grants text[], disabled boolean)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE uid int := bs.actor();
+DECLARE uid uuid := bs.actor();
 BEGIN
   IF NOT bs.can('access') OR uid = target OR new_role NOT IN ('user','admin') THEN
     RAISE insufficient_privilege;
@@ -212,6 +212,6 @@ CREATE TRIGGER audit_courses AFTER INSERT OR UPDATE OR DELETE ON public.courses
   FOR EACH ROW EXECUTE FUNCTION bs.audit_write();
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA bs FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION bs.lookup(text),bs.register(text,text,text),
-  bs.issue(int,int,uuid,text,text),bs.logout(text) TO backendstack_auth;
+  bs.issue(uuid,int,uuid,text,text),bs.logout(text) TO backendstack_auth;
 GRANT EXECUTE ON FUNCTION bs.actor(),bs.can(text),bs.analytics(),bs.password_hash(),
-  bs.change_password(text,text),bs.set_access(int,int,text,text[],boolean) TO backendstack_app;
+  bs.change_password(text,text),bs.set_access(uuid,int,text,text[],boolean) TO backendstack_app;

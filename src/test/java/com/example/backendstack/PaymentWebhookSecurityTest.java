@@ -47,7 +47,7 @@ class PaymentWebhookSecurityTest extends BaseApiIntegrationTest {
 
         Payment payment = new Payment();
         payment.setId(UUID.randomUUID());
-        payment.setUserId(1);
+        payment.setUserId(UUID.randomUUID());
         payment.setPlanId(UUID.randomUUID());
         payment.setRazorpayOrderId("order_1");
         payment.setStatus("paid");

@@ -5,11 +5,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.UUID;
 
 @Repository
 public interface PracticeSolveRepository extends JpaRepository<PracticeSolve, PracticeSolve.Id> {
 
-    List<PracticeSolve> findByIdUserIdOrderBySolvedAtAsc(Integer userId);
+    List<PracticeSolve> findByIdUserIdOrderBySolvedAtAsc(UUID userId);
 
-    void deleteByIdUserIdAndIdProblemId(Integer userId, String problemId);
+    void deleteByIdUserIdAndIdProblemId(UUID userId, String problemId);
 }

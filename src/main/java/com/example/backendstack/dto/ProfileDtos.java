@@ -27,7 +27,7 @@ public final class ProfileDtos {
 
     public record ProfileResponse(
             UUID id,
-            @JsonProperty("user_id") int userId,
+            @JsonProperty("user_id") UUID userId,
             String phone,
             String bio,
             @JsonProperty("avatar_url") String avatarUrl,

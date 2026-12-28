@@ -13,6 +13,7 @@ import jakarta.persistence.Table;
 
 import java.io.Serializable;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Optimistically locked code draft mapped to {@code public.practice_drafts}.
@@ -45,8 +46,8 @@ public class PracticeDraft {
     public static class Id implements Serializable {
 
         private static final long serialVersionUID = 1L;
-        @Column(name = "user_id", nullable = false)
-        private Integer userId;
+        @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+        private UUID userId;
 
         @Column(name = "problem_id", nullable = false)
         private String problemId;

@@ -49,7 +49,7 @@ public final class PaymentDtos {
 
     public record SubscriptionResponse(
             UUID id,
-            @JsonProperty("user_id") int userId,
+            @JsonProperty("user_id") UUID userId,
             @JsonProperty("plan_id") UUID planId,
             @JsonProperty("payment_id") UUID paymentId,
             String status,

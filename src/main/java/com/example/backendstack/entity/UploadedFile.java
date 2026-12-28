@@ -25,8 +25,8 @@ public class UploadedFile {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
-    @Column(name = "owner_id")
-    private Integer ownerId;
+    @Column(name = "owner_id", columnDefinition = "uuid")
+    private UUID ownerId;
 
     @Column(name = "course_id", columnDefinition = "uuid")
     private UUID courseId;

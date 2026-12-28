@@ -44,11 +44,11 @@ public class JwtUtil {
         this.refreshKey = Keys.hmacShaKeyFor(refreshSecret.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String createAccessToken(int userId, String sid) {
+    public String createAccessToken(UUID userId, String sid) {
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(properties.security().accessTtlSeconds());
         return Jwts.builder()
-                .claim("id", userId)
+                .claim("id", userId.toString())
                 .claim("sid", sid)
                 .claim("type", "access")
                 .issuedAt(Date.from(now))
@@ -57,11 +57,11 @@ public class JwtUtil {
                 .compact();
     }
 
-    public String createRefreshToken(int userId, String sid, int accessVersion) {
+    public String createRefreshToken(UUID userId, String sid, int accessVersion) {
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(properties.security().refreshTtlSeconds());
         return Jwts.builder()
-                .claim("id", userId)
+                .claim("id", userId.toString())
                 .claim("sid", sid)
                 .claim("access_version", accessVersion)
                 .claim("type", "refresh")
@@ -79,7 +79,7 @@ public class JwtUtil {
                 .getPayload();
 
         String type = claims.get("type", String.class);
-        Integer id = claims.get("id", Integer.class);
+        UUID id = parseUuidClaim(claims.get("id", String.class));
         String sid = claims.get("sid", String.class);
         Date exp = claims.getExpiration();
 
@@ -97,7 +97,7 @@ public class JwtUtil {
                 .getPayload();
 
         String type = claims.get("type", String.class);
-        Integer id = claims.get("id", Integer.class);
+        UUID id = parseUuidClaim(claims.get("id", String.class));
         Integer accessVersion = claims.get("access_version", Integer.class);
         Date exp = claims.getExpiration();
 
@@ -105,6 +105,17 @@ public class JwtUtil {
             throw new JwtException("Invalid refresh token claims");
         }
         return new RefreshClaims(id, accessVersion);
+    }
+
+    private static UUID parseUuidClaim(String raw) {
+        if (raw == null || raw.length() != 36) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private static boolean isUuid(String value) {
@@ -116,9 +127,9 @@ public class JwtUtil {
         }
     }
 
-    public record AccessClaims(int id, String sid) {
+    public record AccessClaims(UUID id, String sid) {
     }
 
-    public record RefreshClaims(int id, int accessVersion) {
+    public record RefreshClaims(UUID id, int accessVersion) {
     }
 }

@@ -68,6 +68,17 @@ app:
     realtime-transcription-model: ${OPENAI_REALTIME_TRANSCRIPTION_MODEL:gpt-live-transcribe}
     chat-model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
     timeout-ms: 20000
+  email:
+    provider: ${EMAIL_PROVIDER:console}
+    from: ${EMAIL_FROM:no-reply@backendstack.dev}
+    from-name: ${EMAIL_FROM_NAME:BackendStack}
+    frontend-url: ${EMAIL_FRONTEND_URL:}
+    brevo-api-key: ${BREVO_API_KEY:}
+    resend-api-key: ${RESEND_API_KEY:}
+    sendgrid-api-key: ${SENDGRID_API_KEY:}
+    verification-ttl-minutes: 1440
+    reset-ttl-minutes: 30
+    timeout-ms: 10000
 
 logging:
   level:

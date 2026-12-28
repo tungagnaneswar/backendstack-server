@@ -31,8 +31,8 @@ public class UserProfile {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
-    @Column(name = "user_id", nullable = false, unique = true)
-    private Integer userId;
+    @Column(name = "user_id", nullable = false, unique = true, columnDefinition = "uuid")
+    private UUID userId;
 
     @Column(name = "phone", length = 20)
     private String phone;

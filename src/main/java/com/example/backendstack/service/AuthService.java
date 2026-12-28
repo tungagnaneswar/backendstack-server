@@ -1,53 +1,84 @@
 package com.example.backendstack.service;
 
+import com.example.backendstack.config.AppProperties;
+import com.example.backendstack.dto.AuthDtos.RegisterResponse;
 import com.example.backendstack.dto.AuthDtos.TokenBundle;
+import com.example.backendstack.dto.AuthDtos.VerifyEmailResponse;
 import com.example.backendstack.entity.AuthEntities.AuthRecord;
 import com.example.backendstack.entity.AuthEntities.AuthSubject;
-import com.example.backendstack.security.UserPrincipal;
+import com.example.backendstack.entity.AuthEntities.VerificationAccountTarget;
+import com.example.backendstack.entity.AuthEntities.VerifiedAccount;
 import com.example.backendstack.exception.ApiException;
 import com.example.backendstack.exception.GlobalExceptionHandler;
 import com.example.backendstack.mapper.ProfileMapper;
 import com.example.backendstack.repository.AuthCredentialsRepository;
 import com.example.backendstack.repository.UserRepository;
-import com.example.backendstack.util.CryptoUtil;
 import com.example.backendstack.security.JwtUtil;
 import com.example.backendstack.security.SessionContext;
+import com.example.backendstack.security.UserPrincipal;
+import com.example.backendstack.service.email.EmailService;
+import com.example.backendstack.util.CryptoUtil;
+import com.example.backendstack.util.RateLimiterUtil;
 import io.jsonwebtoken.JwtException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * Handles BCrypt password authentication, registration, and single-use refresh token rotation.
+ * Handles BCrypt password authentication, registration with email verification,
+ * single-use refresh token rotation, and token-verified password resets.
  */
+@Slf4j
 @Service
 public class AuthService {
+
+    private static final SecureRandom TOKEN_RANDOM = new SecureRandom();
+    private static final Pattern OPAQUE_TOKEN_RX = Pattern.compile("^[A-Za-z0-9_-]{32,128}$");
+    private static final Duration EMAIL_WINDOW = Duration.ofMinutes(15);
 
     private final AuthCredentialsRepository credentials;
     private final UserRepository userRepository;
     private final ProfileMapper profileMapper;
+    private final OnboardingService onboardingService;
     private final TransactionTemplate txTemplate;
     private final JwtUtil jwtUtil;
     private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
+    private final AppProperties properties;
+    private final RateLimiterUtil rateLimiter;
 
     public AuthService(
             AuthCredentialsRepository credentials,
             UserRepository userRepository,
             ProfileMapper profileMapper,
+            OnboardingService onboardingService,
             PlatformTransactionManager transactionManager,
             JwtUtil jwtUtil,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            EmailService emailService,
+            AppProperties properties,
+            RateLimiterUtil rateLimiter
     ) {
         this.credentials = credentials;
         this.userRepository = userRepository;
         this.profileMapper = profileMapper;
+        this.onboardingService = onboardingService;
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.jwtUtil = jwtUtil;
         this.passwordEncoder = passwordEncoder;
+        this.emailService = emailService;
+        this.properties = properties;
+        this.rateLimiter = rateLimiter;
     }
 
     public TokenBundle login(String email, String password) {
@@ -56,10 +87,16 @@ public class AuthService {
         if (!passwordEncoder.matches(password, record.passwordHash())) {
             throw ApiException.unauthorized("Invalid email or password.");
         }
+        if (!record.emailVerified()) {
+            throw ApiException.forbidden(
+                    "Please verify your email address before signing in.",
+                    "EMAIL_NOT_VERIFIED"
+            );
+        }
         return generateTokens(record.id(), record.accessVersion(), null);
     }
 
-    public TokenBundle register(String name, String email, String password) {
+    public RegisterResponse register(String name, String email, String password) {
         String hash = passwordEncoder.encode(password);
         AuthSubject created;
         try {
@@ -70,7 +107,114 @@ public class AuthService {
             }
             throw ApiException.serviceUnavailable("Authentication service unavailable.");
         }
-        return generateTokens(created.id(), created.accessVersion(), null);
+
+        int ttlMinutes = properties.email() != null && properties.email().verificationTtlMinutes() > 0
+                ? properties.email().verificationTtlMinutes()
+                : 1440;
+        String rawToken = generateOpaqueToken();
+        String tokenHash = CryptoUtil.sha256Hex(rawToken);
+        credentials.createEmailVerification(created.id(), tokenHash, ttlMinutes);
+
+        try {
+            emailService.sendSignupVerification(email, name, rawToken, ttlMinutes);
+        } catch (RuntimeException ex) {
+            log.error("Failed to send signup verification email: {}", ex.getClass().getSimpleName());
+            throw ApiException.serviceUnavailable(
+                    "Account created, but verification email could not be delivered right now. Please try Resend Verification."
+            );
+        }
+
+        return new RegisterResponse(
+                true,
+                email,
+                "Account created. Please check your inbox for a verification link."
+        );
+    }
+
+    public VerifyEmailResponse verifyEmail(String rawToken, String clientIp) {
+        if (rateLimiter.isLimited("auth-verify-email", clientIp, EMAIL_WINDOW, 20)) {
+            throw ApiException.tooManyRequests("Too many verification attempts. Please wait a few minutes.");
+        }
+        String token = rawToken != null ? rawToken.trim() : "";
+        if (!OPAQUE_TOKEN_RX.matcher(token).matches()) {
+            throw ApiException.badRequest("Verification link is invalid or has expired.");
+        }
+
+        Optional<VerifiedAccount> verified = credentials.verifyEmailToken(CryptoUtil.sha256Hex(token));
+        VerifiedAccount account = verified.orElseThrow(
+                () -> ApiException.badRequest("Verification link is invalid or has expired.")
+        );
+        return new VerifyEmailResponse(
+                true,
+                account.email(),
+                "Email verified successfully. You can now sign in."
+        );
+    }
+
+    public void resendVerification(String email, String clientIp) {
+        if (rateLimiter.isLimited("auth-resend-ip", clientIp, EMAIL_WINDOW, 8)
+                || rateLimiter.isLimited("auth-resend-email", email, EMAIL_WINDOW, 3)) {
+            throw ApiException.tooManyRequests("Please wait a few minutes before requesting another verification email.");
+        }
+
+        int ttlMinutes = properties.email() != null && properties.email().verificationTtlMinutes() > 0
+                ? properties.email().verificationTtlMinutes()
+                : 1440;
+        String rawToken = generateOpaqueToken();
+        String tokenHash = CryptoUtil.sha256Hex(rawToken);
+
+        Optional<VerificationAccountTarget> target =
+                credentials.createEmailVerificationByEmail(email, tokenHash, ttlMinutes);
+        if (target.isEmpty()) {
+            return;
+        }
+        try {
+            VerificationAccountTarget recipient = target.get();
+            emailService.sendSignupVerification(recipient.email(), recipient.name(), rawToken, ttlMinutes);
+        } catch (RuntimeException ex) {
+            log.error("Failed to resend verification email: {}", ex.getClass().getSimpleName());
+        }
+    }
+
+    public void requestPasswordReset(String email, String clientIp) {
+        if (rateLimiter.isLimited("auth-forgot-ip", clientIp, EMAIL_WINDOW, 8)
+                || rateLimiter.isLimited("auth-forgot-email", email, EMAIL_WINDOW, 3)) {
+            throw ApiException.tooManyRequests("Please wait a few minutes before requesting another password reset.");
+        }
+
+        int ttlMinutes = properties.email() != null && properties.email().resetTtlMinutes() > 0
+                ? properties.email().resetTtlMinutes()
+                : 30;
+        String rawToken = generateOpaqueToken();
+        String tokenHash = CryptoUtil.sha256Hex(rawToken);
+
+        Optional<VerificationAccountTarget> target =
+                credentials.createPasswordReset(email, tokenHash, ttlMinutes, clientIp);
+        if (target.isEmpty()) {
+            return;
+        }
+        try {
+            VerificationAccountTarget recipient = target.get();
+            emailService.sendPasswordReset(recipient.email(), recipient.name(), rawToken, ttlMinutes);
+        } catch (RuntimeException ex) {
+            log.error("Failed to send password reset email: {}", ex.getClass().getSimpleName());
+        }
+    }
+
+    public void resetPassword(String rawToken, String newPassword, String clientIp) {
+        if (rateLimiter.isLimited("auth-reset-ip", clientIp, EMAIL_WINDOW, 10)) {
+            throw ApiException.tooManyRequests("Too many password reset attempts. Please wait a few minutes.");
+        }
+        String token = rawToken != null ? rawToken.trim() : "";
+        if (!OPAQUE_TOKEN_RX.matcher(token).matches()) {
+            throw ApiException.badRequest("Reset link is invalid or has expired.");
+        }
+
+        String nextHash = passwordEncoder.encode(newPassword);
+        boolean reset = credentials.resetPasswordWithToken(CryptoUtil.sha256Hex(token), nextHash);
+        if (!reset) {
+            throw ApiException.badRequest("Reset link is invalid or has expired.");
+        }
     }
 
     public TokenBundle refresh(String refreshToken) {
@@ -90,7 +234,7 @@ public class AuthService {
         credentials.logout(CryptoUtil.sha256Hex(refreshToken));
     }
 
-    private TokenBundle generateTokens(int userId, int accessVersion, String previousDigest) {
+    private TokenBundle generateTokens(UUID userId, int accessVersion, String previousDigest) {
         UUID sid = UUID.randomUUID();
         String sidStr = sid.toString();
         String accessToken = jwtUtil.createAccessToken(userId, sidStr);
@@ -102,10 +246,23 @@ public class AuthService {
             throw ApiException.unauthorized("Session expired.");
         }
 
-        UserPrincipal user = SessionContext.runWithSession(sidStr, () ->
-                txTemplate.execute(status -> userRepository.findCurrentActor().map(profileMapper::toPrincipal)))
+        record ActorSessionState(UserPrincipal user, boolean onboardingCompleted) {
+        }
+        ActorSessionState state = SessionContext.runWithSession(sidStr, () ->
+                txTemplate.execute(status -> userRepository.findCurrentActor()
+                        .map(actor -> {
+                            UserPrincipal principal = profileMapper.toPrincipal(actor);
+                            boolean onboardingCompleted = onboardingService.isCompleted(principal.id());
+                            return new ActorSessionState(principal, onboardingCompleted);
+                        })))
                 .orElseThrow(() -> ApiException.unauthorized("Session expired."));
 
-        return new TokenBundle(accessToken, refreshToken, user);
+        return new TokenBundle(accessToken, refreshToken, state.user(), state.onboardingCompleted());
+    }
+
+    private static String generateOpaqueToken() {
+        byte[] bytes = new byte[32];
+        TOKEN_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

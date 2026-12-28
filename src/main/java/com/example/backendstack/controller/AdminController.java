@@ -33,7 +33,7 @@ public class AdminController {
     @GetMapping("/access")
     @PreAuthorize("@perm.superadmin()")
     public ApiResponse.SuccessPayload<AccessPageResponse> listAccess(
-            @RequestParam(name = "before", defaultValue = "2147483648") long before
+            @RequestParam(name = "before", required = false) String before
     ) {
         return ApiResponse.ok(adminService.listAccessAccounts(before));
     }
@@ -42,7 +42,7 @@ public class AdminController {
     @PreAuthorize("@perm.superadmin()")
     public ApiResponse.SuccessPayload<AccessChangedResponse> updateAccess(
             @AuthenticationPrincipal UserPrincipal actor,
-            @PathVariable int id,
+            @PathVariable String id,
             @RequestBody(required = false) UpdateAccessRequest request
     ) {
         return ApiResponse.ok(adminService.updateAccess(actor.id(), id, request));

@@ -25,6 +25,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -84,7 +85,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 if (loaded != null && loaded.isPresent()) {
                     UserPrincipal user = loaded.get();
-                    if (user.id() == claims.id() && SecurityConstants.VALID_ROLES.contains(user.role())) {
+                    if (Objects.equals(user.id(), claims.id()) && SecurityConstants.VALID_ROLES.contains(user.role())) {
                         var auth = new UsernamePasswordAuthenticationToken(user, null, buildAuthorities(user));
                         SecurityContextHolder.getContext().setAuthentication(auth);
                     } else {

@@ -2,6 +2,7 @@ package com.example.backendstack.security;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Authenticated account entity loaded fresh from PostgreSQL via {@code bs.actor()}.
@@ -10,12 +11,13 @@ import java.util.List;
  * the live database row at request time.
  */
 public record UserPrincipal(
-        int id,
+        UUID id,
         String email,
         String name,
         String role,
         List<String> permissions,
-        Instant createdAt
+        Instant createdAt,
+        boolean emailVerified
 ) {
     public boolean isSuperadmin() {
         return "superadmin".equals(role);

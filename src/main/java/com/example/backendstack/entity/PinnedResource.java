@@ -13,6 +13,7 @@ import jakarta.persistence.Table;
 
 import java.io.Serializable;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Learner pinned resource bookmark mapped to {@code public.pinned_resources}.
@@ -39,8 +40,8 @@ public class PinnedResource {
     public static class Id implements Serializable {
 
         private static final long serialVersionUID = 1L;
-        @Column(name = "user_id", nullable = false)
-        private Integer userId;
+        @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+        private UUID userId;
 
         @Column(name = "resource_id", nullable = false)
         private String resourceId;

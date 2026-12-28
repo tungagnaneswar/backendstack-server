@@ -25,7 +25,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiResponse.ErrorPayload> handleApiException(ApiException ex) {
-        return ResponseEntity.status(ex.getStatus()).body(ApiResponse.error(ex.getMessage()));
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiResponse.error(ex.getMessage(), ex.getCode()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -50,7 +51,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiResponse.ErrorPayload> handleDataAccess(DataAccessException ex) {
         String sqlState = extractSqlState(ex);
-        log.error("Database request failed (SQLState={})", sqlState != null ? sqlState : ex.getClass().getSimpleName());
+        Throwable root = ex.getMostSpecificCause();
+        log.error("Database request failed (SQLState={}, cause={})",
+                sqlState != null ? sqlState : ex.getClass().getSimpleName(),
+                root.getMessage() != null ? root.getMessage() : root.getClass().getSimpleName());
 
         if ("42501".equals(sqlState)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.error("This action requires permission."));

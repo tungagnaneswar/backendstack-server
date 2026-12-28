@@ -13,6 +13,7 @@ import jakarta.persistence.Table;
 
 import java.io.Serializable;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Badge awarded to a learner, mapped to {@code public.user_badges}.
@@ -39,8 +40,8 @@ public class UserBadge {
     public static class Id implements Serializable {
 
         private static final long serialVersionUID = 1L;
-        @Column(name = "user_id", nullable = false)
-        private Integer userId;
+        @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+        private UUID userId;
 
         @Column(name = "badge_code", nullable = false)
         private String badgeCode;

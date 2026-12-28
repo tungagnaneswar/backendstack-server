@@ -101,7 +101,7 @@ public class InterviewEngineService {
 
         UUID sessionId = UUID.randomUUID();
         Instant now = Instant.now();
-        Integer userId = currentAuthenticatedUserId();
+        UUID userId = currentAuthenticatedUserId();
 
         ActiveSession active = new ActiveSession(
                 sessionId,
@@ -155,7 +155,7 @@ public class InterviewEngineService {
         if (active == null) {
             throw ApiException.notFound("Interview session not found or expired.");
         }
-        Integer userId = currentAuthenticatedUserId();
+        UUID userId = currentAuthenticatedUserId();
         if (active.ownerUserId() != null && (userId == null || !active.ownerUserId().equals(userId))) {
             throw ApiException.forbidden("You cannot access another user's interview session.");
         }
@@ -321,7 +321,7 @@ public class InterviewEngineService {
         String requestedPersonality = request != null ? request.personalityId() : null;
         InterviewerPersonality sessionPersonality = resolveSessionPersonality(sessionUuid, requestedPersonality);
 
-        Integer userId = currentAuthenticatedUserId();
+        UUID userId = currentAuthenticatedUserId();
         if (userId != null && sessionUuid != null && SessionContext.current() != null) {
             try {
                 sessionRepository.saveCompletedTurn(
@@ -382,7 +382,7 @@ public class InterviewEngineService {
         return personalityRegistry.resolveOrDefault(requestedPersonalityId);
     }
 
-    private static Integer currentAuthenticatedUserId() {
+    private static UUID currentAuthenticatedUserId() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof UserPrincipal user) {
             return user.id();
@@ -458,7 +458,7 @@ public class InterviewEngineService {
 
     private record ActiveSession(
             UUID id,
-            Integer ownerUserId,
+            UUID ownerUserId,
             String personalityId,
             String resolvedVoice,
             UUID questionId,

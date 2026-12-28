@@ -44,7 +44,7 @@ public class InterviewSessionRepository {
      * Persists a newly started interview session with locked personality metadata under RLS.
      */
     public boolean insertStartedSession(
-            int userId,
+            UUID userId,
             UUID sessionId,
             UUID questionId,
             String role,
@@ -115,7 +115,7 @@ public class InterviewSessionRepository {
      * (without changing the session's locked personality).
      */
     public boolean saveCompletedTurn(
-            int userId,
+            UUID userId,
             UUID sessionId,
             String question,
             String answer,
@@ -158,7 +158,7 @@ public class InterviewSessionRepository {
      * locked to the selected {@link InterviewerPersonality}.
      */
     public int saveVoiceAnswerWithPersonality(
-            int userId,
+            UUID userId,
             UUID questionId,
             UUID existingSessionId,
             String answer,
@@ -246,7 +246,7 @@ public class InterviewSessionRepository {
         });
     }
 
-    public List<Map<String, Object>> findRecentVoiceAnswers(int userId) {
+    public List<Map<String, Object>> findRecentVoiceAnswers(UUID userId) {
         return db.scoped(() -> {
             if (supportsPersonalityColumns()) {
                 return db.queryList("""

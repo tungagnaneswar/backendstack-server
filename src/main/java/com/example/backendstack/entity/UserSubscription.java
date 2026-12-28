@@ -27,8 +27,8 @@ public class UserSubscription {
     @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
-    @Column(name = "user_id", nullable = false)
-    private Integer userId;
+    @Column(name = "user_id", nullable = false, columnDefinition = "uuid")
+    private UUID userId;
 
     @Column(name = "plan_id", nullable = false, columnDefinition = "uuid")
     private UUID planId;

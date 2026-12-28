@@ -2,7 +2,7 @@
 
 CREATE TABLE IF NOT EXISTS payments (
   id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id               INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id               UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   plan_id               UUID NOT NULL REFERENCES subscription_plans(id),
   razorpay_order_id     TEXT NOT NULL UNIQUE,
   razorpay_payment_id   TEXT UNIQUE,
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE TABLE IF NOT EXISTS user_subscriptions (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   plan_id         UUID NOT NULL REFERENCES subscription_plans(id),
   payment_id      UUID REFERENCES payments(id),
   status          TEXT NOT NULL DEFAULT 'active'

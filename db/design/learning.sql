@@ -4,7 +4,7 @@ CREATE FUNCTION bs.submit_quiz(target uuid, choices integer[])
 RETURNS TABLE("position" integer, correct integer, explanation text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-  learner int := bs.actor();
+  learner uuid := bs.actor();
   attempt uuid;
   question_count int;
 BEGIN
@@ -32,7 +32,7 @@ GRANT EXECUTE ON FUNCTION bs.submit_quiz(uuid,integer[]) TO backendstack_app;
 -- Store at most one start per account, lesson and UTC date. No URLs, IPs,
 -- device IDs, source code or new tracking cookie. Anonymous reads stay public.
 CREATE TABLE public.lesson_visits (
-  user_id integer NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   lesson_id uuid NOT NULL REFERENCES public.lessons(id) ON DELETE CASCADE,
   day date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
   PRIMARY KEY (user_id,lesson_id,day)

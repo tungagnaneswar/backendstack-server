@@ -32,7 +32,7 @@ public class LearningRepository {
                 """, firstName, lastName, email, institution, message);
     }
 
-    public Optional<Map<String, Object>> findLearnerState(int userId) {
+    public Optional<Map<String, Object>> findLearnerState(UUID userId) {
         return db.queryOne("""
                 SELECT
                   (SELECT created_at FROM users WHERE id = ?) AS "joined",
@@ -51,7 +51,7 @@ public class LearningRepository {
     }
 
     public int importGuestProgress(
-            int userId,
+            UUID userId,
             List<String> lessons,
             List<String> pins,
             List<String> solved
@@ -99,7 +99,7 @@ public class LearningRepository {
                 .orElse(false);
     }
 
-    public boolean completeLesson(int userId, String courseSlug, String lessonSlug) {
+    public boolean completeLesson(UUID userId, String courseSlug, String lessonSlug) {
         List<Map<String, Object>> rows = db.inTransaction(() -> db.queryList("""
                 WITH target AS (
                   SELECT l.id FROM lessons l
@@ -114,11 +114,11 @@ public class LearningRepository {
         return !rows.isEmpty();
     }
 
-    public void deleteListItem(String table, String column, int userId, String itemId) {
+    public void deleteListItem(String table, String column, UUID userId, String itemId) {
         db.update("DELETE FROM " + table + " WHERE user_id = ? AND " + column + " = ?", userId, itemId);
     }
 
-    public boolean insertListItem(String table, String column, String catalogTable, boolean isSolved, int userId, String itemId) {
+    public boolean insertListItem(String table, String column, String catalogTable, boolean isSolved, UUID userId, String itemId) {
         String checkSql = isSolved
                 ? PUBLISHED_PROBLEM_SQL
                 : "SELECT 1 FROM " + catalogTable + " WHERE id = ? AND is_published";
@@ -131,7 +131,7 @@ public class LearningRepository {
         return !rows.isEmpty();
     }
 
-    public void upsertDarkMode(int userId, boolean darkMode) {
+    public void upsertDarkMode(UUID userId, boolean darkMode) {
         db.inTransaction(() -> {
             db.update("INSERT INTO user_profile(user_id) VALUES (?) ON CONFLICT DO NOTHING", userId);
             db.update("""
@@ -144,7 +144,7 @@ public class LearningRepository {
         });
     }
 
-    public Optional<Map<String, Object>> findDraft(int userId, String problemId) {
+    public Optional<Map<String, Object>> findDraft(UUID userId, String problemId) {
         return db.queryOne("""
                 SELECT code, lock_version AS version
                 FROM practice_drafts
@@ -152,7 +152,7 @@ public class LearningRepository {
                 """, userId, problemId);
     }
 
-    public Optional<Integer> saveDraft(int userId, String problemId, String code, int version) {
+    public Optional<Integer> saveDraft(UUID userId, String problemId, String code, int version) {
         List<Map<String, Object>> rows = db.inTransaction(() -> {
             if (version == 0) {
                 return db.queryList("""
@@ -175,7 +175,7 @@ public class LearningRepository {
     }
 
     public boolean recordAttempt(
-            int userId,
+            UUID userId,
             String problemId,
             int revision,
             UUID requestId,
@@ -221,7 +221,7 @@ public class LearningRepository {
         return !rows.isEmpty();
     }
 
-    public List<Map<String, Object>> findPublishedQuizzes(int userId) {
+    public List<Map<String, Object>> findPublishedQuizzes(UUID userId) {
         return db.queryList("""
                 SELECT q.id, q.title AS "Quiz", coalesce(c.title, 'General') AS "Course",
                   (SELECT count(*) FROM quiz_questions WHERE quiz_id = q.id) AS "Questions",
@@ -253,7 +253,7 @@ public class LearningRepository {
         });
     }
 
-    public void recordLessonVisit(int userId, String courseSlug, String lessonSlug) {
+    public void recordLessonVisit(UUID userId, String courseSlug, String lessonSlug) {
         db.update("""
                 INSERT INTO lesson_visits(user_id, lesson_id)
                 SELECT ?, l.id FROM lessons l

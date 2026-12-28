@@ -20,6 +20,7 @@ import com.example.backendstack.repository.ResourceRepository;
 import com.example.backendstack.repository.SessionDb;
 import com.example.backendstack.repository.SubscriptionPlanRepository;
 import com.example.backendstack.repository.UserBadgeRepository;
+import com.example.backendstack.repository.UserOnboardingRepository;
 import com.example.backendstack.repository.UserProfileRepository;
 import com.example.backendstack.repository.UserRepository;
 import com.example.backendstack.repository.UserSubscriptionRepository;
@@ -32,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.mockito.Mockito.when;
 
@@ -59,6 +61,7 @@ abstract class BaseApiIntegrationTest {
     @MockitoBean protected PinnedResourceRepository pinnedResourceRepository;
     @MockitoBean protected PracticeSolveRepository practiceSolveRepository;
     @MockitoBean protected UserBadgeRepository userBadgeRepository;
+    @MockitoBean protected UserOnboardingRepository userOnboardingRepository;
     @MockitoBean protected InterviewQuestionRepository interviewQuestionRepository;
     @MockitoBean protected PracticeTrackRepository practiceTrackRepository;
     @MockitoBean protected QuizRepository quizRepository;
@@ -68,7 +71,7 @@ abstract class BaseApiIntegrationTest {
     @MockitoBean protected ContentRepository contentRepository;
     @MockitoBean protected LearningRepository learningRepository;
 
-    protected void mockDbUser(int id, String email, String name, String role, List<String> permissions) {
+    protected void mockDbUser(UUID id, String email, String name, String role, List<String> permissions) {
         User user = new User();
         user.setId(id);
         user.setEmail(email);

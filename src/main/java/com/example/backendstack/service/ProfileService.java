@@ -12,6 +12,7 @@ import com.example.backendstack.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
@@ -26,7 +27,7 @@ public class ProfileService {
     private final ProfileMapper profileMapper;
 
     @Transactional
-    public ProfileResponse getOrCreateProfile(int userId) {
+    public ProfileResponse getOrCreateProfile(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.serviceUnavailable("Unable to access profile."));
         UserProfile profile = userProfileRepository.findByUserId(userId)
@@ -39,7 +40,7 @@ public class ProfileService {
     }
 
     @Transactional
-    public ProfileResponse updateProfile(int userId, ProfileUpdateRequest request) {
+    public ProfileResponse updateProfile(UUID userId, ProfileUpdateRequest request) {
         ProfileUpdateRequest safeReq = request != null
                 ? request : new ProfileUpdateRequest(null, null, null, null, null, null, null);
 

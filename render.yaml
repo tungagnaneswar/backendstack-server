@@ -1,0 +1,63 @@
+# Render Blueprint deploying the prebuilt Docker Hub image.
+# Set all sync:false secrets in Render Dashboard -> Service -> Environment.
+services:
+  - type: web
+    name: backendstack-server
+    runtime: image
+    image:
+      url: docker.io/eswar449/backendstack-server:latest
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: SERVER_ADDRESS
+        value: 0.0.0.0
+      - key: BEHIND_NGINX
+        value: "true"
+      - key: FORWARD_HEADERS_STRATEGY
+        value: native
+      - key: CLIENT_URL
+        value: https://javabackendstack.vercel.app
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: EMAIL_FROM_NAME
+        value: BackendStack
+      - key: EMAIL_FRONTEND_URL
+        value: https://javabackendstack.vercel.app
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "13286"
+      - key: DB_NAME
+        value: backendstackdb
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: AUTH_DB_USER
+        sync: false
+      - key: AUTH_DB_PASSWORD
+        sync: false
+      - key: DATABASE_CA_PEM
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

@@ -94,13 +94,13 @@ public class LearningService {
     }
 
     @Transactional(readOnly = true)
-    public LearningStateResponse getState(int userId) {
+    public LearningStateResponse getState(UUID userId) {
         Map<String, Object> row = learningRepository.findLearnerState(userId)
                 .orElseThrow(() -> ApiException.serviceUnavailable("Could not access your data. Please try again."));
         return learningMapper.toLearningStateResponse(row);
     }
 
-    public ImportGuestResponse importGuest(int userId, ImportGuestRequest request) {
+    public ImportGuestResponse importGuest(UUID userId, ImportGuestRequest request) {
         List<String> lessons = requireStringList(request.lessons());
         List<String> pins = requireStringList(request.pins());
         List<String> solved = requireStringList(request.solved());
@@ -131,7 +131,7 @@ public class LearningService {
         return Map.of();
     }
 
-    public Map<String, Object> completeLesson(int userId, LessonRefRequest request) {
+    public Map<String, Object> completeLesson(UUID userId, LessonRefRequest request) {
         ValidationUtil.require(validKey(request.course()) && validKey(request.lesson()), "Invalid request.");
         if (!learningRepository.completeLesson(userId, request.course(), request.lesson())) {
             throw ApiException.notFound("Lesson not found.");
@@ -139,7 +139,7 @@ public class LearningService {
         return Map.of();
     }
 
-    public Map<String, Object> saveListItem(int userId, String listName, String itemId, SaveListRequest request) {
+    public Map<String, Object> saveListItem(UUID userId, String listName, String itemId, SaveListRequest request) {
         ListSpec spec = LIST_SPECS.get(listName);
         Boolean saved = request.saved();
         ValidationUtil.require(spec != null && validKey(itemId) && saved != null, "Invalid request.");
@@ -156,21 +156,21 @@ public class LearningService {
         return Map.of();
     }
 
-    public Map<String, Object> updateTheme(int userId, ThemeUpdateRequest request) {
+    public Map<String, Object> updateTheme(UUID userId, ThemeUpdateRequest request) {
         ValidationUtil.require(request.darkMode() != null, "Invalid request.");
         learningRepository.upsertDarkMode(userId, request.darkMode());
         return Map.of();
     }
 
     @Transactional(readOnly = true)
-    public DraftResponse getDraft(int userId, String problemId) {
+    public DraftResponse getDraft(UUID userId, String problemId) {
         ValidationUtil.require(validKey(problemId), "Invalid request.");
         return practiceDraftRepository.findByIdUserIdAndIdProblemId(userId, problemId)
                 .map(draft -> new DraftResponse(draft.getCode(), draft.getLockVersion()))
                 .orElse(new DraftResponse(null, 0));
     }
 
-    public DraftVersionResponse saveDraft(int userId, String problemId, SaveDraftRequest request) {
+    public DraftVersionResponse saveDraft(UUID userId, String problemId, SaveDraftRequest request) {
         ValidationUtil.require(validKey(problemId) && request.version() != null && request.version() >= 0, "Invalid request.");
         String code = request.code();
         ValidationUtil.require(code != null && !code.contains("\0") && code.getBytes(StandardCharsets.UTF_8).length <= 65536,
@@ -181,7 +181,7 @@ public class LearningService {
         return new DraftVersionResponse(nextVersion);
     }
 
-    public Map<String, Object> recordAttempt(int userId, String problemId, PracticeAttemptRequest request) {
+    public Map<String, Object> recordAttempt(UUID userId, String problemId, PracticeAttemptRequest request) {
         ValidationUtil.require(validKey(problemId), "Invalid request.");
         UUID requestId = ValidationUtil.parseUuid(request.requestId());
         Integer revision = request.revision();
@@ -211,7 +211,7 @@ public class LearningService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> listQuizzes(int userId) {
+    public List<Map<String, Object>> listQuizzes(UUID userId) {
         return learningRepository.findPublishedQuizzes(userId);
     }
 
@@ -253,14 +253,14 @@ public class LearningService {
         return new QuizSubmitResponse(review, score);
     }
 
-    public Map<String, Object> visitLesson(int userId, LessonRefRequest request) {
+    public Map<String, Object> visitLesson(UUID userId, LessonRefRequest request) {
         ValidationUtil.require(request.course() != null && SLUG_RX.matcher(request.course()).matches()
                 && request.lesson() != null && SLUG_RX.matcher(request.lesson()).matches(), "Invalid request.");
         learningRepository.recordLessonVisit(userId, request.course(), request.lesson());
         return Map.of();
     }
 
-    public Map<String, Object> saveInterviewAnswer(int userId, InterviewAnswerRequest request) {
+    public Map<String, Object> saveInterviewAnswer(UUID userId, InterviewAnswerRequest request) {
         UUID questionId = ValidationUtil.parseUuid(request.questionId());
         String answer = request.answer();
         ValidationUtil.require(questionId != null && answer != null && !answer.trim().isEmpty()
@@ -291,7 +291,7 @@ public class LearningService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> listInterviewAnswers(int userId) {
+    public List<Map<String, Object>> listInterviewAnswers(UUID userId) {
         return interviewSessionRepository.findRecentVoiceAnswers(userId);
     }
 

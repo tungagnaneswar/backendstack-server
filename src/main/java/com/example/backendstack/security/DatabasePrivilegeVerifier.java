@@ -24,7 +24,7 @@ public class DatabasePrivilegeVerifier {
               AND pg_has_role(current_user,'backendstack_app','USAGE')
               AND NOT has_schema_privilege(current_user,'public','CREATE')
               AND NOT has_column_privilege(current_user,'public.users','role','UPDATE')
-              AND NOT has_function_privilege(current_user,'bs.issue(int,int,uuid,text,text)','EXECUTE')
+              AND NOT has_function_privilege(current_user,'bs.issue(uuid,int,uuid,text,text)','EXECUTE')
               AND NOT has_table_privilege(current_user,'public.user_tokens','SELECT')
               AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
                 AND relkind IN ('r','p') AND pg_has_role(current_user,relowner,'USAGE'))
@@ -39,7 +39,7 @@ public class DatabasePrivilegeVerifier {
               AND NOT has_schema_privilege(current_user,'public','CREATE')
               AND NOT has_any_column_privilege(current_user,'public.users','SELECT')
               AND NOT has_function_privilege(current_user,'bs.actor()','EXECUTE')
-              AND has_function_privilege(current_user,'bs.issue(int,int,uuid,text,text)','EXECUTE') AS safe
+              AND has_function_privilege(current_user,'bs.issue(uuid,int,uuid,text,text)','EXECUTE') AS safe
             FROM pg_roles WHERE rolname=current_user
             """;
 
