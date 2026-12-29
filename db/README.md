@@ -18,3 +18,42 @@ Because the Spring Boot runtime role (`backendstack_app`) intentionally operates
 ```bash
 psql -h "$DB_HOST" -p "$DB_PORT" -U "<postgres_owner_user>" -d "$DB_NAME" -f src/main/resources/db/migrations/010_add_interviewer_personality_to_sessions.sql
 ```
+
+## Authentication schema and rollout
+
+[Migration 014](migrations/014_auth_integrity.sql) follows 013. The matching file under `src/main/resources/db/migrations/` is the same script. Apply one copy using the schema owner. Application role permissions stay unchanged.
+
+| Table | Ownership and lifecycle |
+| --- | --- |
+| `users` | UUID primary key. Unique index on `lower(email)` matches login lookup. Verification status and timestamp must agree. |
+| `email_verification_tokens` | One unused verification digest per user, bound to the original address. Resending replaces the pending link. |
+| `password_reset_tokens` | One unused reset digest per user. A successful reset updates the password and access version and clears sessions. |
+| `user_tokens` | Multiple sessions per user. A user and expiry index supports session cleanup. |
+| `user_onboarding` | A separate optional row per user. First-time learners finish onboarding after signing in. |
+
+Both email token tables require a 64-character lowercase hexadecimal digest, expiry after creation, and usage within the token lifetime. Existing rows are validated during migration. No accounts are merged and no links are discarded.
+
+1. Check the following counts on a staging copy. Rehearse the migration there. Plan a low-traffic window because validation and index creation take locks.
+2. Deploy the client first. It reads both existing query links and new fragment links.
+3. After migration 013, run `psql -X -v ON_ERROR_STOP=1 -f db/migrations/014_auth_integrity.sql` against the intended database as schema owner. On failure the transaction rolls back. Resolve conflicts before retrying.
+4. Deploy the server with a configured mail provider. Check delivery of both link types in a test mailbox. Email link rewriting must preserve URL fragments.
+
+```sql
+SELECT count(*) AS conflicting_email_groups FROM (
+  SELECT lower(email) FROM public.users GROUP BY lower(email) HAVING count(*) > 1
+) AS conflicts;
+SELECT count(*) AS inconsistent_verifications FROM public.users
+WHERE email_verified <> (email_verified_at IS NOT NULL);
+SELECT count(*) AS verification_conflicts FROM (
+  SELECT user_id FROM public.email_verification_tokens WHERE used_at IS NULL
+  GROUP BY user_id HAVING count(*) > 1
+) AS conflicts;
+SELECT count(*) AS reset_conflicts FROM (
+  SELECT user_id FROM public.password_reset_tokens WHERE used_at IS NULL
+  GROUP BY user_id HAVING count(*) > 1
+) AS conflicts;
+```
+
+Registration and verification digest creation commit together on the authentication data source. The bounded in-memory mail queue runs after commit. Restarts can drop pending messages. Monitor mail delivery errors and use resend for recovery.
+
+Rate limits are per server process and reset on restart. Each 15-minute window allows 60 login requests per IP and 15 per email, and 15 registrations per IP and four per email. Coordinate limits across replicas at the gateway for multi-instance deployments. Enable proxy forwarding only behind a trusted ingress that overwrites the forwarded client address.

@@ -59,6 +59,9 @@ public class EmailService {
                 : "console";
 
         EmailSender sender = sendersByProvider.getOrDefault(configuredName, consoleFallback);
+        if (properties.isProduction() && sender == consoleFallback) {
+            throw new IllegalStateException("A production email provider is required.");
+        }
         if (!sender.isConfigured()) {
             if (properties.isProduction()) {
                 throw new IllegalStateException("Email provider '" + configuredName + "' is not configured.");
@@ -75,6 +78,6 @@ public class EmailService {
     private String buildFrontendActionUrl(String routePath, String rawToken) {
         String base = properties.resolveFrontendBaseUrl();
         String encodedToken = URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
-        return base + routePath + "?token=" + encodedToken;
+        return base + routePath + "#token=" + encodedToken;
     }
 }

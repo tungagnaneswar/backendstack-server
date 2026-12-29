@@ -86,7 +86,7 @@ class OnboardingTest extends BaseApiIntegrationTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"New Learner\",\"email\":\"newlearner@example.test\",\"password\":\"ValidPass123!\"}"))
+                        .content("{\"name\":\"New Learner\",\"email\":\"newlearner@example.test\",\"password\":\"ValidPass123!example\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.verificationRequired").value(true));
 
@@ -125,7 +125,7 @@ class OnboardingTest extends BaseApiIntegrationTest {
                 .andExpect(jsonPath("$.data.id").value(learnerId.toString()))
                 .andExpect(jsonPath("$.data.onboardingCompleted").value(true));
 
-        String rawPassword = "ValidPass123!";
+        String rawPassword = "ValidPass123!example";
         when(authCredentials.lookup("newlearner@example.test"))
                 .thenReturn(Optional.of(new AuthRecord(learnerId, passwordEncoder.encode(rawPassword), 0, true)));
         when(authCredentials.issue(eq(learnerId), eq(0), any(UUID.class), anyString(), isNull())).thenReturn(true);
@@ -135,6 +135,25 @@ class OnboardingTest extends BaseApiIntegrationTest {
                         .content("{\"email\":\"newlearner@example.test\",\"password\":\"" + rawPassword + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.user.onboardingCompleted").value(true));
+    }
+
+    @Test
+    void learnersNeedSetupForPracticeButCanPreviewVoicesFirst() throws Exception {
+        UUID id = UUID.randomUUID();
+        Cookie learner = signInUser(id, "setup@example.test", "Learner");
+        mockMvc.perform(get("/api/interview/voice/personalities").cookie(learner))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/interview/voice/sessions").cookie(learner)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/learning/interviews").cookie(learner).header("X-Account-Id", id.toString()))
+                .andExpect(status().isForbidden());
+
+        when(userOnboardingRepository.findByUserId(id)).thenReturn(Optional.of(
+                new OnboardingRecord("interview_prep", "practice", "professional", 15, Instant.now())));
+        mockMvc.perform(post("/api/interview/voice/sessions").cookie(learner)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"personalityId\":\"professional\",\"question\":\"Explain hashing.\",\"category\":\"Algorithms\"}"))
+                .andExpect(status().isOk());
     }
 
     private Cookie signInUser(UUID id, String email, String name) throws Exception {

@@ -28,6 +28,7 @@ import com.example.backendstack.repository.PracticeDraftRepository;
 import com.example.backendstack.repository.QuizQuestionRepository;
 import com.example.backendstack.repository.UserRepository;
 import com.example.backendstack.util.ValidationUtil;
+import com.example.backendstack.util.PasswordPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,11 +115,9 @@ public class LearningService {
         String current = request.current();
         String replacement = request.replacement();
 
-        ValidationUtil.require(current != null && replacement != null
-                && !current.equals(replacement)
-                && replacement.length() >= 8
-                && replacement.getBytes(StandardCharsets.UTF_8).length <= 72,
-                "Use a different password of at least 8 characters and at most 72 bytes.");
+        PasswordPolicy.requireNewPassword(replacement);
+        ValidationUtil.require(PasswordPolicy.fitsBcrypt(current) && !current.equals(replacement),
+                "Enter your current password and choose a different new password.");
 
         String existingHash = userRepository.findCurrentPasswordHash().orElse(null);
         if (existingHash == null || !passwordEncoder.matches(current, existingHash)) {

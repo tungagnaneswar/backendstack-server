@@ -36,7 +36,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.nio.charset.StandardCharsets;
+import com.example.backendstack.util.PasswordPolicy;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -47,7 +48,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class AuthController {
 
-    private static final Pattern EMAIL_RX = Pattern.compile("^\\S+@\\S+\\.\\S+$");
+    private static final Pattern EMAIL_RX = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
 
     private final AuthService authService;
     private final ProfileMapper profileMapper;
@@ -57,15 +58,16 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse.SuccessPayload<AuthUserResponse>> login(
             @RequestBody(required = false) LoginRequest request,
-            HttpServletResponse response
+            HttpServletResponse response,
+            HttpServletRequest httpRequest
     ) {
-        String email = normalizeEmail(request != null ? request.email() : null);
+        String email = validateEmail(request != null ? request.email() : null);
         String password = request != null ? request.password() : null;
-        if (email == null || email.isEmpty() || password == null || password.isEmpty()) {
-            throw ApiException.badRequest("Please provide a valid email address");
+        if (!PasswordPolicy.fitsBcrypt(password)) {
+            throw ApiException.unauthorized("Invalid email or password.");
         }
 
-        TokenBundle bundle = authService.login(email, password);
+        TokenBundle bundle = authService.login(email, password, extractClientIp(httpRequest));
         addAuthCookies(response, bundle.accessToken(), bundle.refreshToken());
         return ResponseEntity.ok(ApiResponse.ok(new AuthUserResponse(
                 profileMapper.toUserResponse(bundle.user(), bundle.onboardingCompleted()))));
@@ -74,19 +76,19 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<ApiResponse.SuccessPayload<RegisterResponse>> register(
             @RequestBody(required = false) RegisterRequest request,
-            HttpServletResponse response
+            HttpServletRequest httpRequest
     ) {
         String rawName = request != null ? request.name() : null;
         String email = validateEmail(request != null ? request.email() : null);
         String password = request != null ? request.password() : null;
 
-        if (rawName == null || rawName.trim().length() < 2 || rawName.length() > 255) {
-            throw ApiException.badRequest("Name must be at least 2 characters long");
+        if (rawName == null || rawName.strip().codePointCount(0, rawName.strip().length()) < 2 || rawName.length() > 255
+                || rawName.chars().anyMatch(Character::isISOControl)) {
+            throw ApiException.badRequest("Enter a name between 2 and 255 characters.");
         }
-        validatePasswordStrength(password);
+        PasswordPolicy.requireNewPassword(password);
 
-        clearAuthCookies(response);
-        RegisterResponse result = authService.register(rawName.trim(), email, password);
+        RegisterResponse result = authService.register(rawName.strip(), email, password, extractClientIp(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(result));
     }
 
@@ -132,7 +134,7 @@ public class AuthController {
     ) {
         String token = request != null ? request.token() : null;
         String password = request != null ? request.password() : null;
-        validatePasswordStrength(password);
+        PasswordPolicy.requireNewPassword(password);
 
         authService.resetPassword(token, password, extractClientIp(httpRequest));
         clearAuthCookies(response);
@@ -176,21 +178,13 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(new MessageResponse("Logged out successfully")));
     }
 
-    private static String normalizeEmail(String rawEmail) {
-        return rawEmail != null ? rawEmail.toLowerCase().trim() : null;
-    }
-
     private static String validateEmail(String rawEmail) {
-        if (rawEmail == null || rawEmail.length() > 255 || !EMAIL_RX.matcher(rawEmail.trim()).matches()) {
-            throw ApiException.badRequest("Please provide a valid email address");
+        String email = rawEmail == null ? "" : rawEmail.strip().toLowerCase(Locale.ROOT);
+        if (email.length() > 255 || !EMAIL_RX.matcher(email).matches()
+                || email.chars().anyMatch(Character::isISOControl)) {
+            throw ApiException.badRequest("Enter a valid email address.");
         }
-        return rawEmail.toLowerCase().trim();
-    }
-
-    private static void validatePasswordStrength(String password) {
-        if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw ApiException.badRequest("Password must be at least 8 characters and at most 72 bytes");
-        }
+        return email;
     }
 
     private String extractClientIp(HttpServletRequest request) {

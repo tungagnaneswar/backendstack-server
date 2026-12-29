@@ -55,7 +55,7 @@ class EmailVerificationAndResetTest extends BaseApiIntegrationTest {
     @Test
     void signupHashesVerificationTokenInDbAndBlocksUnverifiedLoginWithoutLeakingWrongPassword() throws Exception {
         UUID userId = UUID.randomUUID();
-        String rawPass = "StrongPass123!";
+        String rawPass = "StrongPass123!example";
         String passHash = passwordEncoder.encode(rawPass);
 
         when(authCredentials.register(eq("Bob"), eq("bob@example.test"), anyString()))
@@ -113,6 +113,38 @@ class EmailVerificationAndResetTest extends BaseApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.verified").value(true))
                 .andExpect(jsonPath("$.data.email").value("bob@example.test"));
+    }
+
+    @Test
+    void duplicateSignupReturnsTheSamePublicInstructionsWithoutReplacingCredentials() throws Exception {
+        when(authCredentials.register(eq("Sam"), eq("sam@example.test"), anyString()))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("duplicate",
+                        new java.sql.SQLException("duplicate", "23505")));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Sam","email":" Sam@example.test ","password":"a longer test phrase"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.verificationRequired").value(true))
+                .andExpect(jsonPath("$.data.email").value("sam@example.test"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        verify(authCredentials, never()).createEmailVerification(any(), anyString(), anyInt());
+        verify(emailService, never()).sendSignupVerification(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void registrationNeedsAPersistedVerificationLinkBeforeMailIsSent() throws Exception {
+        when(authCredentials.register(eq("Alex"), eq("alex@example.test"), anyString()))
+                .thenReturn(new AuthSubject(UUID.randomUUID(), 0));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Alex","email":"alex@example.test","password":"a longer test phrase"}
+                                """))
+                .andExpect(status().isServiceUnavailable());
+        verify(emailService, never()).sendSignupVerification(any(), any(), any(), anyInt());
     }
 
     @Test

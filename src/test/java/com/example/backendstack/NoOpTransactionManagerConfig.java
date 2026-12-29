@@ -15,7 +15,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 @TestConfiguration
 public class NoOpTransactionManagerConfig {
 
-    @Bean
+    @Bean({"transactionManager", "authTransactionManager"})
     @Primary
     public PlatformTransactionManager transactionManager() {
         return new AbstractPlatformTransactionManager() {

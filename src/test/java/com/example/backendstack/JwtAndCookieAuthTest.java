@@ -102,7 +102,7 @@ class JwtAndCookieAuthTest extends BaseApiIntegrationTest {
 
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Alice\",\"email\":\"ALICE@example.test\",\"password\":\"ValidPass123!\",\"role\":\"superadmin\"}"))
+                        .content("{\"name\":\"Alice\",\"email\":\"ALICE@example.test\",\"password\":\"ValidPass123!example\",\"role\":\"superadmin\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.verificationRequired").value(true))
                 .andExpect(jsonPath("$.data.email").value("alice@example.test"))

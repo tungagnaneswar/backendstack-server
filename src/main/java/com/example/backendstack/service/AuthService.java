@@ -5,7 +5,6 @@ import com.example.backendstack.dto.AuthDtos.RegisterResponse;
 import com.example.backendstack.dto.AuthDtos.TokenBundle;
 import com.example.backendstack.dto.AuthDtos.VerifyEmailResponse;
 import com.example.backendstack.entity.AuthEntities.AuthRecord;
-import com.example.backendstack.entity.AuthEntities.AuthSubject;
 import com.example.backendstack.entity.AuthEntities.VerificationAccountTarget;
 import com.example.backendstack.entity.AuthEntities.VerifiedAccount;
 import com.example.backendstack.exception.ApiException;
@@ -21,6 +20,9 @@ import com.example.backendstack.util.CryptoUtil;
 import com.example.backendstack.util.RateLimiterUtil;
 import io.jsonwebtoken.JwtException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -51,6 +53,9 @@ public class AuthService {
     private final ProfileMapper profileMapper;
     private final OnboardingService onboardingService;
     private final TransactionTemplate txTemplate;
+    private final TransactionTemplate registrationTx;
+    private final TaskExecutor mailExecutor;
+    private final String dummyHash;
     private final JwtUtil jwtUtil;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
@@ -63,6 +68,8 @@ public class AuthService {
             ProfileMapper profileMapper,
             OnboardingService onboardingService,
             PlatformTransactionManager transactionManager,
+            @Qualifier("authTransactionManager") PlatformTransactionManager authManager,
+            @Qualifier("authMailExecutor") TaskExecutor mailExecutor,
             JwtUtil jwtUtil,
             PasswordEncoder passwordEncoder,
             EmailService emailService,
@@ -74,6 +81,9 @@ public class AuthService {
         this.profileMapper = profileMapper;
         this.onboardingService = onboardingService;
         this.txTemplate = new TransactionTemplate(transactionManager);
+        this.registrationTx = new TransactionTemplate(authManager);
+        this.mailExecutor = mailExecutor;
+        this.dummyHash = passwordEncoder.encode(generateOpaqueToken());
         this.jwtUtil = jwtUtil;
         this.passwordEncoder = passwordEncoder;
         this.emailService = emailService;
@@ -81,10 +91,14 @@ public class AuthService {
         this.rateLimiter = rateLimiter;
     }
 
-    public TokenBundle login(String email, String password) {
-        AuthRecord record = credentials.lookup(email)
-                .orElseThrow(() -> ApiException.unauthorized("Invalid email or password."));
-        if (!passwordEncoder.matches(password, record.passwordHash())) {
+    public TokenBundle login(String email, String password, String clientIp) {
+        if (rateLimiter.isLimited("auth-login-ip", clientIp, EMAIL_WINDOW, 60)
+                || rateLimiter.isLimited("auth-login-email", CryptoUtil.sha256Hex(email), EMAIL_WINDOW, 15)) {
+            throw ApiException.tooManyRequests("Too many sign-in attempts. Try again in 15 minutes.");
+        }
+        AuthRecord record = credentials.lookup(email).orElse(null);
+        boolean matches = passwordEncoder.matches(password, record == null ? dummyHash : record.passwordHash());
+        if (record == null || !matches) {
             throw ApiException.unauthorized("Invalid email or password.");
         }
         if (!record.emailVerified()) {
@@ -96,39 +110,53 @@ public class AuthService {
         return generateTokens(record.id(), record.accessVersion(), null);
     }
 
-    public RegisterResponse register(String name, String email, String password) {
+    public RegisterResponse register(String name, String email, String password, String clientIp) {
+        if (rateLimiter.isLimited("auth-register-ip", clientIp, EMAIL_WINDOW, 15)
+                || rateLimiter.isLimited("auth-register-email", CryptoUtil.sha256Hex(email), EMAIL_WINDOW, 4)) {
+            throw ApiException.tooManyRequests("Too many registration attempts. Try again in 15 minutes.");
+        }
+
+        RegisterResponse response = new RegisterResponse(true, email,
+                "Check your inbox for a verification link. If you already have an account, sign in or reset your password.");
         String hash = passwordEncoder.encode(password);
-        AuthSubject created;
+        int ttlMinutes = verificationMinutes();
+        String rawToken = generateOpaqueToken();
+        String digest = CryptoUtil.sha256Hex(rawToken);
         try {
-            created = credentials.register(name, email, hash);
+            registrationTx.executeWithoutResult(status -> {
+                var created = credentials.register(name, email, hash);
+                credentials.createEmailVerification(created.id(), digest, ttlMinutes)
+                        .orElseThrow(() -> ApiException.serviceUnavailable("Unable to start verification."));
+            });
         } catch (DataAccessException ex) {
             if ("23505".equals(GlobalExceptionHandler.extractSqlState(ex))) {
-                throw ApiException.conflict("Account already registered.");
+                return response;
             }
             throw ApiException.serviceUnavailable("Authentication service unavailable.");
         }
 
-        int ttlMinutes = properties.email() != null && properties.email().verificationTtlMinutes() > 0
-                ? properties.email().verificationTtlMinutes()
-                : 1440;
-        String rawToken = generateOpaqueToken();
-        String tokenHash = CryptoUtil.sha256Hex(rawToken);
-        credentials.createEmailVerification(created.id(), tokenHash, ttlMinutes);
+        // Only dispatch after commit. The same public response covers new and existing accounts.
+        dispatchMail(() -> emailService.sendSignupVerification(email, name, rawToken, ttlMinutes));
+        return response;
+    }
 
+    private int verificationMinutes() {
+        return properties.email() != null && properties.email().verificationTtlMinutes() > 0
+                ? properties.email().verificationTtlMinutes() : 1440;
+    }
+
+    private void dispatchMail(Runnable send) {
         try {
-            emailService.sendSignupVerification(email, name, rawToken, ttlMinutes);
-        } catch (RuntimeException ex) {
-            log.error("Failed to send signup verification email: {}", ex.getClass().getSimpleName());
-            throw ApiException.serviceUnavailable(
-                    "Account created, but verification email could not be delivered right now. Please try Resend Verification."
-            );
+            mailExecutor.execute(() -> {
+                try {
+                    send.run();
+                } catch (RuntimeException ex) {
+                    log.error("Account email delivery failed ({})", ex.getClass().getSimpleName());
+                }
+            });
+        } catch (TaskRejectedException ex) {
+            log.error("Account email delivery queue is full");
         }
-
-        return new RegisterResponse(
-                true,
-                email,
-                "Account created. Please check your inbox for a verification link."
-        );
     }
 
     public VerifyEmailResponse verifyEmail(String rawToken, String clientIp) {
@@ -153,32 +181,23 @@ public class AuthService {
 
     public void resendVerification(String email, String clientIp) {
         if (rateLimiter.isLimited("auth-resend-ip", clientIp, EMAIL_WINDOW, 8)
-                || rateLimiter.isLimited("auth-resend-email", email, EMAIL_WINDOW, 3)) {
+                || rateLimiter.isLimited("auth-resend-email", CryptoUtil.sha256Hex(email), EMAIL_WINDOW, 3)) {
             throw ApiException.tooManyRequests("Please wait a few minutes before requesting another verification email.");
         }
 
-        int ttlMinutes = properties.email() != null && properties.email().verificationTtlMinutes() > 0
-                ? properties.email().verificationTtlMinutes()
-                : 1440;
+        int ttlMinutes = verificationMinutes();
         String rawToken = generateOpaqueToken();
         String tokenHash = CryptoUtil.sha256Hex(rawToken);
 
         Optional<VerificationAccountTarget> target =
                 credentials.createEmailVerificationByEmail(email, tokenHash, ttlMinutes);
-        if (target.isEmpty()) {
-            return;
-        }
-        try {
-            VerificationAccountTarget recipient = target.get();
-            emailService.sendSignupVerification(recipient.email(), recipient.name(), rawToken, ttlMinutes);
-        } catch (RuntimeException ex) {
-            log.error("Failed to resend verification email: {}", ex.getClass().getSimpleName());
-        }
+        target.ifPresent(recipient -> dispatchMail(() ->
+                emailService.sendSignupVerification(recipient.email(), recipient.name(), rawToken, ttlMinutes)));
     }
 
     public void requestPasswordReset(String email, String clientIp) {
         if (rateLimiter.isLimited("auth-forgot-ip", clientIp, EMAIL_WINDOW, 8)
-                || rateLimiter.isLimited("auth-forgot-email", email, EMAIL_WINDOW, 3)) {
+                || rateLimiter.isLimited("auth-forgot-email", CryptoUtil.sha256Hex(email), EMAIL_WINDOW, 3)) {
             throw ApiException.tooManyRequests("Please wait a few minutes before requesting another password reset.");
         }
 
@@ -190,15 +209,8 @@ public class AuthService {
 
         Optional<VerificationAccountTarget> target =
                 credentials.createPasswordReset(email, tokenHash, ttlMinutes, clientIp);
-        if (target.isEmpty()) {
-            return;
-        }
-        try {
-            VerificationAccountTarget recipient = target.get();
-            emailService.sendPasswordReset(recipient.email(), recipient.name(), rawToken, ttlMinutes);
-        } catch (RuntimeException ex) {
-            log.error("Failed to send password reset email: {}", ex.getClass().getSimpleName());
-        }
+        target.ifPresent(recipient -> dispatchMail(() ->
+                emailService.sendPasswordReset(recipient.email(), recipient.name(), rawToken, ttlMinutes)));
     }
 
     public void resetPassword(String rawToken, String newPassword, String clientIp) {

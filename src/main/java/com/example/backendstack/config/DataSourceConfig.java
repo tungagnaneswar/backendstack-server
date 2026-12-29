@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
 import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -88,6 +89,11 @@ public class DataSourceConfig {
     @Primary
     public JdbcTemplate runtimeJdbcTemplate(@Qualifier("runtimeDataSource") DataSource dataSource) {
         return new JdbcTemplate(dataSource);
+    }
+
+    @Bean
+    public PlatformTransactionManager authTransactionManager(@Qualifier("authDataSource") DataSource source) {
+        return new JdbcTransactionManager(source);
     }
 
     @Bean(name = "authJdbcTemplate")

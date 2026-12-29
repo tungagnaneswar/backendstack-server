@@ -102,7 +102,7 @@ public class UserOnboardingRepository {
                           updated_at = now()
                         RETURNING completed_at
                         """, userId, experienceStage, primaryTrack, preferredPersonalityId, dailyGoalMinutes)
-                        .orElse(Map.of());
+                        .orElseThrow(() -> new IllegalStateException("Onboarding save returned no row"));
 
                 return new OnboardingRecord(
                         experienceStage,
@@ -123,12 +123,13 @@ public class UserOnboardingRepository {
             payload.put("completedAt", now.toString());
 
             db.update("INSERT INTO public.user_profile(user_id) VALUES (?) ON CONFLICT DO NOTHING", userId);
-            db.update("""
+            int updated = db.update("""
                     UPDATE public.user_profile
-                    SET preferences = preferences || jsonb_build_object('onboarding', ?::jsonb),
+                    SET preferences = coalesce(preferences, '{}'::jsonb) || jsonb_build_object('onboarding', ?::jsonb),
                         updated_at = now()
                     WHERE user_id = ?
                     """, db.toJson(payload), userId);
+            if (updated != 1) throw new IllegalStateException("Onboarding preferences were not saved");
 
             return new OnboardingRecord(experienceStage, primaryTrack, preferredPersonalityId, dailyGoalMinutes, now);
         });
