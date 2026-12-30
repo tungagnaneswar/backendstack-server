@@ -18,6 +18,49 @@ class VoiceInterviewTest extends BaseApiIntegrationTest {
     private MockMvc mockMvc;
 
     @Test
+    void publishedRubricTakesPrecedenceOverRequestText() throws Exception {
+        var id = java.util.UUID.randomUUID();
+        var rubric = new com.example.backendstack.repository.CatalogRepository.VoiceRubric(
+                "Explain indexing", "SQL", java.util.List.of("index selectivity"), "Consider selectivity.");
+        org.mockito.Mockito.when(catalogRepository.findVoiceRubric(id)).thenReturn(java.util.Optional.of(rubric));
+        mockMvc.perform(post("/api/interview/voice/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                            {"questionId":"%s","question":"Explain indexing","expectedKeyPoints":["cache"],
+                             "transcript":"Index selectivity indicates how many distinct values are present."}
+                            """.formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coveredKeyPoints[0]").value("index selectivity"));
+    }
+
+    @Test
+    void shortAnswersStillEndAfterThreeTurns() throws Exception {
+        mockMvc.perform(post("/api/interview/voice/follow-up")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"question":"How do you handle a crash?", "expectedKeyPoints":["transaction isolation"],
+                             "conversation":[{"role":"candidate","text":"Not sure"},
+                             {"role":"candidate","text":"Maybe retry"},{"role":"candidate","text":"I pass"}]}
+                            """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.shouldFollowUp").value(false));
+    }
+
+    @Test
+    void countsLateCandidateEvidenceWithoutCreditingInterviewerHints() throws Exception {
+        String hint = "{\"role\":\"interviewer\",\"text\":\"Explain cache invalidation\"},";
+        String payload = """
+                {"question":"How do you handle changes?", "expectedKeyPoints":["cache invalidation","transaction isolation"],
+                 "conversation":[%s{"role":"candidate","text":"Transaction isolation prevents concurrent updates from interfering with each other."}]}
+                """.formatted(hint.repeat(21));
+        mockMvc.perform(post("/api/interview/voice/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coveredKeyPoints.length()").value(1))
+                .andExpect(jsonPath("$.data.coveredKeyPoints[0]").value("transaction isolation"))
+                .andExpect(jsonPath("$.data.wpm").value(0));
+    }
+
+    @Test
     void statusReportsUnconfiguredRealtimeGracefullyInTestProfile() throws Exception {
         mockMvc.perform(get("/api/interview/voice/status"))
                 .andExpect(status().isOk())

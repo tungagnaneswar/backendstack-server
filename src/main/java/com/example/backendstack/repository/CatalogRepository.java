@@ -148,6 +148,17 @@ public class CatalogRepository {
         return result;
     }
 
+    public record VoiceRubric(String question, String category, List<String> points, String answer) {}
+
+    public Optional<VoiceRubric> findVoiceRubric(java.util.UUID id) {
+        return db.queryOne("""
+                SELECT category, question, answer, voice_points
+                FROM interview_questions
+                WHERE id = ? AND is_published AND cardinality(voice_points) > 0
+                """, id).map(row -> new VoiceRubric((String) row.get("question"), (String) row.get("category"),
+                List.copyOf(db.toStringList(row.get("voice_points"))), (String) row.get("answer")));
+    }
+
     public List<Map<String, Object>> findVoiceQuestions() {
         List<Map<String, Object>> rows = db.queryList("""
                 SELECT id, category, question, answer AS "suggestedAnswer", voice_points AS "expectedKeyPoints"

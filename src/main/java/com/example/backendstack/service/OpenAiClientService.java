@@ -63,7 +63,8 @@ public class OpenAiClientService {
         session.put("audio", Map.of(
                 "input", Map.of(
                         "transcription", Map.of("model", txModel),
-                        "turn_detection", Map.of("type", "semantic_vad")
+                        "turn_detection", Map.of("type", "semantic_vad", "eagerness", "low",
+                                "create_response", true, "interrupt_response", true)
                 ),
                 "output", Map.of("voice", voice)
         ));

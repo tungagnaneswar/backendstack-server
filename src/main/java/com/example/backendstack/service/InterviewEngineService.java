@@ -13,6 +13,8 @@ import com.example.backendstack.dto.VoiceInterviewDtos.VoiceStatusResponse;
 import com.example.backendstack.dto.VoiceInterviewDtos.VoiceTurnDto;
 import com.example.backendstack.exception.ApiException;
 import com.example.backendstack.repository.InterviewSessionRepository;
+import com.example.backendstack.repository.CatalogRepository;
+import com.example.backendstack.repository.CatalogRepository.VoiceRubric;
 import com.example.backendstack.security.SessionContext;
 import com.example.backendstack.security.UserPrincipal;
 import com.example.backendstack.util.RateLimiterUtil;
@@ -50,6 +52,12 @@ public class InterviewEngineService {
     private final VoiceEngineService voiceEngine;
     private final InterviewEvaluationEngine evaluationEngine;
     private final InterviewSessionRepository sessionRepository;
+    private final CatalogRepository catalog;
+
+    private VoiceRubric publishedRubric(UUID questionId) {
+        return catalog.findVoiceRubric(questionId)
+                .orElseThrow(() -> ApiException.notFound("This interview question is no longer available."));
+    }
     private final RateLimiterUtil rateLimiter;
 
     private final Map<UUID, ActiveSession> activeSessions = Collections.synchronizedMap(
@@ -99,6 +107,11 @@ public class InterviewEngineService {
         String mode = request != null && "realtime".equalsIgnoreCase(request.mode()) ? "realtime" : "guided";
         UUID questionUuid = ValidationUtil.parseUuid(request != null ? request.questionId() : null);
 
+        VoiceRubric rubric = questionUuid == null ? null : publishedRubric(questionUuid);
+        if (rubric != null) {
+            question = rubric.question();
+            category = rubric.category();
+        }
         UUID sessionId = UUID.randomUUID();
         Instant now = Instant.now();
         UUID userId = currentAuthenticatedUserId();
@@ -109,6 +122,7 @@ public class InterviewEngineService {
                 personality.id(),
                 resolvedVoice,
                 questionUuid,
+                rubric,
                 category,
                 question,
                 mode,
@@ -190,6 +204,11 @@ public class InterviewEngineService {
 
         String requestedVoice = request != null ? request.voice() : null;
         ActiveSession locked = sessionUuid != null ? activeSessions.get(sessionUuid) : null;
+        if (locked != null && locked.rubric() != null) {
+            question = locked.question();
+            category = locked.category();
+            keyPoints = locked.rubric().points();
+        }
         String effectiveVoice = (requestedVoice == null || requestedVoice.isBlank()) && locked != null
                 ? locked.resolvedVoice()
                 : requestedVoice;
@@ -235,9 +254,19 @@ public class InterviewEngineService {
                 : null;
         InterviewerPersonality personality = resolveSessionPersonality(sessionUuid, requestedPersonality);
 
+        ActiveSession active = sessionUuid == null ? null : activeSessions.get(sessionUuid);
+        if (active != null && active.rubric() != null) {
+            question = active.question();
+            category = active.category();
+            expectedPoints = active.rubric().points();
+        }
         var coverage = evaluationEngine.analyzeCoverage(candidateText, expectedPoints, "");
         int candidateTurns = (int) conversation.stream().filter(t -> "candidate".equalsIgnoreCase(t.role())).count();
-        boolean enoughTurns = candidateTurns >= 3 || coverage.missingPoints().isEmpty();
+        boolean enoughTurns = candidateTurns >= 3 || (!expectedPoints.isEmpty() && coverage.missingPoints().isEmpty());
+        if (candidateTurns >= 3) {
+            return promptComposer.buildDeterministicFollowUp(personality, coverage.coveredPoints(),
+                    coverage.missingPoints(), evaluationEngine.countWords(candidateText), true);
+        }
 
         if (llmOrchestrator.isAnyAiConfigured()) {
             String sysPrompt = promptComposer.composeFollowUpSystemPrompt(personality);
@@ -306,6 +335,19 @@ public class InterviewEngineService {
         int durationSec = request != null && request.durationSeconds() != null && request.durationSeconds() > 0
                 ? Math.min(request.durationSeconds(), 3600) : 0;
 
+        UUID sessionUuid = ValidationUtil.parseUuid(request.sessionId());
+        InterviewerPersonality sessionPersonality = resolveSessionPersonality(sessionUuid, request.personalityId());
+        ActiveSession active = sessionUuid == null ? null : activeSessions.get(sessionUuid);
+        VoiceRubric rubric = active == null ? null : active.rubric();
+        UUID questionId = ValidationUtil.parseUuid(request.questionId());
+        if (rubric == null && questionId != null) rubric = publishedRubric(questionId);
+        if (rubric != null) {
+            question = rubric.question();
+            category = rubric.category();
+            expectedPoints = rubric.points();
+            suggestedAnswer = rubric.answer();
+        }
+
         // Strictly pass ONLY neutral interview data to InterviewEvaluationEngine (no personality)
         VoiceEvaluateResponse rawScorecard = evaluationEngine.evaluateVoice(new InterviewEvaluationEngine.EvaluationCommand(
                 question,
@@ -317,9 +359,6 @@ public class InterviewEngineService {
                 durationSec
         ));
 
-        UUID sessionUuid = ValidationUtil.parseUuid(request != null ? request.sessionId() : null);
-        String requestedPersonality = request != null ? request.personalityId() : null;
-        InterviewerPersonality sessionPersonality = resolveSessionPersonality(sessionUuid, requestedPersonality);
 
         UUID userId = currentAuthenticatedUserId();
         if (userId != null && sessionUuid != null && SessionContext.current() != null) {
@@ -418,12 +457,16 @@ public class InterviewEngineService {
         if (turns == null) {
             return List.of();
         }
+        if (turns.size() > 100 || turns.stream().filter(java.util.Objects::nonNull)
+                .mapToLong(t -> t.text() == null ? 0 : t.text().length()).sum() > 60000) {
+            throw ApiException.badRequest("Interview too long. Start a new round.");
+        }
         return turns.stream()
                 .filter(t -> t != null && t.text() != null && !t.text().isBlank())
-                .limit(20)
+                .filter(t -> "candidate".equalsIgnoreCase(t.role()) || "interviewer".equalsIgnoreCase(t.role()))
                 .map(t -> new VoiceTurnDto(
                         "interviewer".equalsIgnoreCase(t.role()) ? "interviewer" : "candidate",
-                        safeTrim(t.text(), 4000)
+                        safeTrim(t.text(), 20001)
                 ))
                 .toList();
     }
@@ -462,6 +505,7 @@ public class InterviewEngineService {
             String personalityId,
             String resolvedVoice,
             UUID questionId,
+            VoiceRubric rubric,
             String category,
             String question,
             String mode,
