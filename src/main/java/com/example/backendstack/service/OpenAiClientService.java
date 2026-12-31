@@ -105,13 +105,17 @@ public class OpenAiClientService {
     }
 
     public String generateStructuredJson(String systemPrompt, String userPrompt) {
+        return generateStructuredJson(systemPrompt, userPrompt, 0);
+    }
+
+    public String generateStructuredJson(String systemPrompt, String userPrompt, int tokenLimit) {
         if (!isConfigured()) {
             throw ApiException.serviceUnavailable("OpenAI chat engine is not configured.");
         }
         AppProperties.OpenAi cfg = properties.openai();
         String chatModel = blankToDefault(cfg.chatModel(), "gpt-4o-mini");
 
-        Map<String, Object> body = Map.of(
+        Map<String, Object> body = new LinkedHashMap<>(Map.of(
                 "model", chatModel,
                 "temperature", 0.2,
                 "response_format", Map.of("type", "json_object"),
@@ -119,7 +123,8 @@ public class OpenAiClientService {
                         Map.of("role", "system", "content", systemPrompt),
                         Map.of("role", "user", "content", userPrompt)
                 )
-        );
+        ));
+        if (tokenLimit > 0) body.put("max_completion_tokens", tokenLimit);
 
         JsonNode response = restClient.post()
                 .uri(CHAT_COMPLETIONS_URL)
