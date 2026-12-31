@@ -59,6 +59,7 @@ public final class InterviewerPersonalityDtos {
             List<String> expectedKeyPoints,
             String personalityId,
             String mode,
+            Boolean adaptive,
             String voiceOverride
     ) {
     }
@@ -71,7 +72,10 @@ public final class InterviewerPersonalityDtos {
             String mode,
             boolean locked,
             boolean persisted,
-            Instant startedAt
+            Instant startedAt,
+            String openingQuestion,
+            String level,
+            String hint
     ) {
     }
 }

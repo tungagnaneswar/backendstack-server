@@ -279,7 +279,7 @@ public class LearningService {
                 answer.trim(),
                 score,
                 feedback,
-                "saved",
+                "fallback",
                 personality,
                 resolvedVoice
         );

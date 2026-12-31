@@ -14,6 +14,65 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class VoiceInterviewTest extends BaseApiIntegrationTest {
 
+    @Test
+    void neverUsesClientRubricAfterSessionExpiry() throws Exception {
+        mockMvc.perform(post("/api/interview/voice/evaluate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                          {"sessionId":"%s","question":"Example","transcript":"test"}
+                          """.formatted(java.util.UUID.randomUUID())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void fallbackDoesNotReadTheRubricAloud() throws Exception {
+        mockMvc.perform(post("/api/interview/voice/follow-up")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                          {"question":"How would you handle contention?","expectedKeyPoints":["private rubric"],
+                           "conversation":[{"role":"candidate","text":"Maybe"}]}
+                          """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyText").value(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("private rubric"))));
+    }
+
+    @Test
+    void scenarioKeepsItsRubricAndAsksDifferentProbes() throws Exception {
+        var id = java.util.UUID.randomUUID();
+        var rubric = new com.example.backendstack.repository.CatalogRepository.VoiceRubric(
+                "Original question", "Java", java.util.List.of("atomic update"), "Use merge.");
+        org.mockito.Mockito.when(catalogRepository.findVoiceRubric(id)).thenReturn(java.util.Optional.of(rubric));
+        org.mockito.Mockito.when(sessionDb.queryOne(org.mockito.ArgumentMatchers.contains("to_regclass('public.question_rubrics')")))
+                .thenReturn(java.util.Optional.of(java.util.Map.of("ready",true)));
+        org.mockito.Mockito.when(sessionDb.queryOne(org.mockito.ArgumentMatchers.contains("SELECT r.*"),
+                org.mockito.ArgumentMatchers.nullable(java.util.UUID.class), org.mockito.ArgumentMatchers.nullable(java.util.UUID.class),
+                org.mockito.ArgumentMatchers.nullable(java.util.UUID.class), org.mockito.ArgumentMatchers.eq(id)))
+                .thenReturn(java.util.Optional.of(java.util.Map.of(
+                        "topic","counters","scenario","Why was a count lost?","level","Core",
+                        "foundation","Trace two writers?","challenge","How do you test it?","hint","Trace one key.")));
+        var start = mockMvc.perform(post("/api/interview/voice/sessions").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"questionId":"%s","question":"Client text","adaptive":true}
+                            """.formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.openingQuestion").value("Why was a count lost?"))
+                .andReturn();
+        var session = new com.fasterxml.jackson.databind.ObjectMapper().readTree(start.getResponse().getContentAsString()).path("data").path("sessionId").asText();
+        for (int n=0; n<2; n++) {
+            String history = n == 0 ? "" : """
+                    {"role":"candidate","text":"Unsure"},{"role":"interviewer","text":"Trace two writers?"},
+                    """;
+            mockMvc.perform(post("/api/interview/voice/follow-up").contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                {"sessionId":"%s","question":"Client text","conversation":[%s{"role":"candidate","text":"Maybe"}]}
+                                """.formatted(session,history)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.missingTopics[0]").value("atomic update"))
+                    .andExpect(jsonPath("$.data.replyText").value(n==0 ? "Trace two writers?" : "How do you test it?"));
+        }
+    }
+
     @Autowired
     private MockMvc mockMvc;
 

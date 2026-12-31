@@ -14,6 +14,9 @@ import com.example.backendstack.dto.VoiceInterviewDtos.VoiceTurnDto;
 import com.example.backendstack.exception.ApiException;
 import com.example.backendstack.repository.InterviewSessionRepository;
 import com.example.backendstack.repository.CatalogRepository;
+import com.example.backendstack.repository.AdaptiveInterviewRepository;
+import com.example.backendstack.repository.AdaptiveInterviewRepository.Plan;
+import com.example.backendstack.dto.VoiceInterviewDtos.Reference;
 import com.example.backendstack.repository.CatalogRepository.VoiceRubric;
 import com.example.backendstack.security.SessionContext;
 import com.example.backendstack.security.UserPrincipal;
@@ -53,6 +56,32 @@ public class InterviewEngineService {
     private final InterviewEvaluationEngine evaluationEngine;
     private final InterviewSessionRepository sessionRepository;
     private final CatalogRepository catalog;
+    private final AdaptiveInterviewRepository adaptive;
+
+    public Optional<AdaptiveInterviewRepository.Recommendation> recommendation() {
+        UUID user = currentAuthenticatedUserId();
+        return user == null ? Optional.empty() : adaptive.recommend(user);
+    }
+
+    public void rate(UUID session, String rating) {
+        UUID user = currentAuthenticatedUserId();
+        if (user == null) throw ApiException.unauthorized("Sign in to rate a round.");
+        if (rating == null || !List.of("helpful","too_easy","too_hard","incorrect","audio").contains(rating))
+            throw ApiException.badRequest("Choose a feedback option.");
+        if (!adaptive.ready() || !adaptive.rate(session,user,rating))
+            throw ApiException.conflict("No unrated round available.");
+    }
+
+    private ActiveSession requireRound(String id) {
+        if (id == null || id.isBlank()) return null;
+        UUID uuid = ValidationUtil.parseUuid(id);
+        ActiveSession session = uuid == null ? null : activeSessions.get(uuid);
+        if (session == null || session.startedAt().plus(Duration.ofHours(2)).isBefore(Instant.now()))
+            throw ApiException.notFound("Interview expired. Start a new round.");
+        if (!java.util.Objects.equals(session.ownerUserId(), currentAuthenticatedUserId()))
+            throw ApiException.forbidden("You cannot access another user's interview session.");
+        return session;
+    }
 
     private VoiceRubric publishedRubric(UUID questionId) {
         return catalog.findVoiceRubric(questionId)
@@ -116,6 +145,17 @@ public class InterviewEngineService {
         Instant now = Instant.now();
         UUID userId = currentAuthenticatedUserId();
 
+        Plan plan = null;
+        if (rubric != null) {
+            try {
+                plan = adaptive.plan(questionUuid,userId,question).orElse(null);
+            } catch (org.springframework.dao.DataAccessException ex) {
+                log.warn("Voice retrieval unavailable: {}", ex.getClass().getSimpleName());
+            }
+        }
+        if (plan != null && Boolean.TRUE.equals(request.adaptive()) && !"Foundation".equals(plan.level())) {
+            question = plan.scenario();
+        }
         ActiveSession active = new ActiveSession(
                 sessionId,
                 userId,
@@ -123,12 +163,12 @@ public class InterviewEngineService {
                 resolvedVoice,
                 questionUuid,
                 rubric,
+                plan,
                 category,
                 question,
                 mode,
                 now
         );
-        activeSessions.put(sessionId, active);
 
         boolean persisted = false;
         if (userId != null && SessionContext.current() != null) {
@@ -147,44 +187,24 @@ public class InterviewEngineService {
             }
         }
 
-        String greeting = promptComposer.buildOpeningGreeting(personality, category, question);
-        return new VoiceSessionStateResponse(
-                sessionId.toString(),
-                personalityRegistry.toPublicDto(personality),
-                resolvedVoice,
-                greeting,
-                mode,
-                true,
-                persisted,
-                now
-        );
+        activeSessions.put(sessionId, active);
+        return state(active, persisted);
     }
 
     public VoiceSessionStateResponse getSessionState(String rawSessionId) {
-        UUID sessionId = ValidationUtil.parseUuid(rawSessionId);
-        if (sessionId == null) {
-            throw ApiException.badRequest("Valid sessionId is required.");
-        }
-        ActiveSession active = activeSessions.get(sessionId);
-        if (active == null) {
-            throw ApiException.notFound("Interview session not found or expired.");
-        }
-        UUID userId = currentAuthenticatedUserId();
-        if (active.ownerUserId() != null && (userId == null || !active.ownerUserId().equals(userId))) {
-            throw ApiException.forbidden("You cannot access another user's interview session.");
-        }
+        ActiveSession active = requireRound(rawSessionId);
+        if (active == null) throw ApiException.badRequest("Valid sessionId is required.");
+        return state(active, active.ownerUserId() != null && sessionRepository.findSessionPersonalityId(active.id()).isPresent());
+    }
 
+    private VoiceSessionStateResponse state(ActiveSession active, boolean persisted) {
         InterviewerPersonality personality = personalityRegistry.resolveOrDefault(active.personalityId());
+        Plan plan = active.plan();
         return new VoiceSessionStateResponse(
-                active.id().toString(),
-                personalityRegistry.toPublicDto(personality),
-                active.resolvedVoice(),
+                active.id().toString(), personalityRegistry.toPublicDto(personality), active.resolvedVoice(),
                 promptComposer.buildOpeningGreeting(personality, active.category(), active.question()),
-                active.mode(),
-                true,
-                active.ownerUserId() != null,
-                active.startedAt()
-        );
+                active.mode(), true, persisted, active.startedAt(), active.question(),
+                plan == null ? "Core" : plan.level(), plan == null ? "" : plan.hint());
     }
 
     public RealtimeSessionResponse createRealtimeSession(CreateRealtimeSessionRequest request, String clientIp) {
@@ -196,24 +216,25 @@ public class InterviewEngineService {
         String category = ValidationUtil.cleanPromptText(request != null ? request.category() : null, "Backend Engineering", 80);
         List<String> keyPoints = sanitizeList(request != null ? request.expectedKeyPoints() : null, 12);
 
-        UUID sessionUuid = ValidationUtil.parseUuid(request != null ? request.sessionId() : null);
+        UUID sessionUuid = ValidationUtil.parseUuid(request.sessionId());
         String requestedPersonality = request != null
                 ? firstNonBlank(request.personalityId(), request.persona())
                 : null;
-        InterviewerPersonality personality = resolveSessionPersonality(sessionUuid, requestedPersonality);
 
         String requestedVoice = request != null ? request.voice() : null;
-        ActiveSession locked = sessionUuid != null ? activeSessions.get(sessionUuid) : null;
+        ActiveSession locked = requireRound(request.sessionId());
+        InterviewerPersonality personality = personalityRegistry.resolveOrDefault(locked == null ? requestedPersonality : locked.personalityId());
         if (locked != null && locked.rubric() != null) {
             question = locked.question();
             category = locked.category();
             keyPoints = locked.rubric().points();
         }
-        String effectiveVoice = (requestedVoice == null || requestedVoice.isBlank()) && locked != null
+        String effectiveVoice = locked != null
                 ? locked.resolvedVoice()
                 : requestedVoice;
 
-        String instructions = promptComposer.composeRealtimeInstructions(personality, question, category, keyPoints);
+        String instructions = promptComposer.composeRealtimeInstructions(personality, question, category, keyPoints)
+                + (locked == null || locked.plan() == null ? "" : locked.plan().context());
         OpenAiClientService.EphemeralSessionResult minted = voiceEngine.openRealtimeVoiceSession(
                 personality,
                 instructions,
@@ -248,13 +269,13 @@ public class InterviewEngineService {
             throw ApiException.badRequest("Candidate answer text is required.");
         }
 
-        UUID sessionUuid = ValidationUtil.parseUuid(request != null ? request.sessionId() : null);
         String requestedPersonality = request != null
                 ? firstNonBlank(request.personalityId(), request.persona())
                 : null;
-        InterviewerPersonality personality = resolveSessionPersonality(sessionUuid, requestedPersonality);
 
-        ActiveSession active = sessionUuid == null ? null : activeSessions.get(sessionUuid);
+        ActiveSession active = requireRound(request.sessionId());
+        InterviewerPersonality personality = personalityRegistry.resolveOrDefault(active == null ? requestedPersonality : active.personalityId());
+        Plan plan = active == null ? null : active.plan();
         if (active != null && active.rubric() != null) {
             question = active.question();
             category = active.category();
@@ -262,8 +283,10 @@ public class InterviewEngineService {
         }
         var coverage = evaluationEngine.analyzeCoverage(candidateText, expectedPoints, "");
         int candidateTurns = (int) conversation.stream().filter(t -> "candidate".equalsIgnoreCase(t.role())).count();
-        boolean enoughTurns = candidateTurns >= 3 || (!expectedPoints.isEmpty() && coverage.missingPoints().isEmpty());
-        if (candidateTurns >= 3) {
+        String last = conversation.stream().filter(t -> t.role().equals("candidate"))
+                .reduce((a,b) -> b).orElseThrow().text();
+        boolean enoughTurns = candidateTurns >= 3 || last.matches("(?i)(?:please )?(?:finish|stop|end interview|pass|i pass)[.!]?");
+        if (enoughTurns) {
             return promptComposer.buildDeterministicFollowUp(personality, coverage.coveredPoints(),
                     coverage.missingPoints(), evaluationEngine.countWords(candidateText), true);
         }
@@ -277,15 +300,17 @@ public class InterviewEngineService {
                     expectedPoints,
                     coverage.coveredPoints(),
                     coverage.missingPoints(),
-                    enoughTurns,
+                    false,
                     conversation
-            );
+            ) + (plan == null ? "" : plan.context());
             Optional<InterviewLlmOrchestrator.JsonResult> aiResult = llmOrchestrator.generateJson(sysPrompt, userPrompt);
             if (aiResult.isPresent()) {
                 JsonNode node = aiResult.get().json();
                 String reply = node.path("replyText").asText("").trim();
-                if (!reply.isBlank()) {
-                    boolean followUp = node.path("shouldFollowUp").asBoolean(!enoughTurns);
+                if (!reply.isBlank() && reply.length() <= 420 && node.path("shouldFollowUp").isBoolean()
+                        && reply.chars().filter(c -> c == '?').count() == (node.path("shouldFollowUp").asBoolean() ? 1 : 0)
+                        && conversation.stream().noneMatch(t -> t.text().equalsIgnoreCase(reply))) {
+                    boolean followUp = node.path("shouldFollowUp").asBoolean();
                     String hint = node.path("coachingHint").asText("");
                     return new VoiceFollowUpResponse(
                             followUp,
@@ -300,13 +325,18 @@ public class InterviewEngineService {
             }
         }
 
-        return promptComposer.buildDeterministicFollowUp(
-                personality,
-                coverage.coveredPoints(),
-                coverage.missingPoints(),
-                evaluationEngine.countWords(candidateText),
-                enoughTurns
-        );
+        if (plan != null) {
+            boolean simplify = evaluationEngine.countWords(last) < 10 || plan.level().equals("Foundation")
+                    || coverage.coveredPoints().isEmpty() && !plan.level().equals("Stretch");
+            String probe = simplify ? plan.foundation() : plan.challenge();
+            if (conversation.stream().map(VoiceTurnDto::text).toList().contains(probe)) {
+                probe = simplify ? plan.challenge() : plan.foundation();
+            }
+            return new VoiceFollowUpResponse(true,probe,plan.hint(),coverage.coveredPoints(),
+                    coverage.missingPoints(),"rubric-nlp",personality.id());
+        }
+        return promptComposer.buildDeterministicFollowUp(personality,coverage.coveredPoints(),
+                coverage.missingPoints(),evaluationEngine.countWords(candidateText),false);
     }
 
     /**
@@ -336,13 +366,15 @@ public class InterviewEngineService {
                 ? Math.min(request.durationSeconds(), 3600) : 0;
 
         UUID sessionUuid = ValidationUtil.parseUuid(request.sessionId());
-        InterviewerPersonality sessionPersonality = resolveSessionPersonality(sessionUuid, request.personalityId());
-        ActiveSession active = sessionUuid == null ? null : activeSessions.get(sessionUuid);
+        ActiveSession active = requireRound(request.sessionId());
+        InterviewerPersonality sessionPersonality = personalityRegistry.resolveOrDefault(
+                active == null ? request.personalityId() : active.personalityId());
+        Plan plan = active == null ? null : active.plan();
         VoiceRubric rubric = active == null ? null : active.rubric();
         UUID questionId = ValidationUtil.parseUuid(request.questionId());
         if (rubric == null && questionId != null) rubric = publishedRubric(questionId);
         if (rubric != null) {
-            question = rubric.question();
+            question = active == null ? rubric.question() : active.question();
             category = rubric.category();
             expectedPoints = rubric.points();
             suggestedAnswer = rubric.answer();
@@ -356,24 +388,27 @@ public class InterviewEngineService {
                 suggestedAnswer,
                 transcript,
                 conversation,
-                durationSec
+                durationSec,
+                plan == null ? "" : plan.gradingNotes()
         ));
 
-
         UUID userId = currentAuthenticatedUserId();
+        boolean saved = false;
         if (userId != null && sessionUuid != null && SessionContext.current() != null) {
             try {
-                sessionRepository.saveCompletedTurn(
+                saved = plan != null
+                        ? adaptive.complete(sessionUuid,userId,plan,question,transcript,conversation,rawScorecard)
+                        : sessionRepository.saveCompletedTurn(
                         userId,
                         sessionUuid,
                         question,
                         transcript,
                         rawScorecard.overallScore(),
                         rawScorecard.detailedSummary(),
-                        rawScorecard.engine()
+                        rawScorecard.engine().equals("rubric-nlp") ? "fallback" : "ai"
                 );
             } catch (Exception ex) {
-                log.debug("Skipped turn persistence for session {}: {}", sessionUuid, ex.getClass().getSimpleName());
+                log.warn("Skipped turn persistence for session {}: {}", sessionUuid, ex.getClass().getSimpleName());
             }
         }
 
@@ -392,33 +427,13 @@ public class InterviewEngineService {
                 rawScorecard.improvements(),
                 rawScorecard.detailedSummary(),
                 rawScorecard.refinedSampleAnswer(),
+                rawScorecard.application(), rawScorecard.reasoning(), rawScorecard.evidence(),
+                plan == null ? List.of() : plan.sources().stream()
+                        .map(src -> new Reference(src.title(),src.url())).distinct().toList(),
+                saved,
                 rawScorecard.engine(),
                 sessionPersonality.id()
         );
-    }
-
-    /**
-     * Resolves the immutable personality locked for {@code sessionId} first (memory or PostgreSQL);
-     * enforces consistency so mid-session changes cannot alter active interview style.
-     */
-    private InterviewerPersonality resolveSessionPersonality(UUID sessionId, String requestedPersonalityId) {
-        if (sessionId != null) {
-            ActiveSession active = activeSessions.get(sessionId);
-            if (active != null) {
-                return personalityRegistry.resolveOrDefault(active.personalityId());
-            }
-            if (SessionContext.current() != null) {
-                try {
-                    Optional<String> persisted = sessionRepository.findSessionPersonalityId(sessionId);
-                    if (persisted.isPresent()) {
-                        return personalityRegistry.resolveOrDefault(persisted.get());
-                    }
-                } catch (Exception ex) {
-                    log.debug("Session personality lookup skipped: {}", ex.getClass().getSimpleName());
-                }
-            }
-        }
-        return personalityRegistry.resolveOrDefault(requestedPersonalityId);
     }
 
     private static UUID currentAuthenticatedUserId() {
@@ -506,6 +521,7 @@ public class InterviewEngineService {
             String resolvedVoice,
             UUID questionId,
             VoiceRubric rubric,
+            Plan plan,
             String category,
             String question,
             String mode,

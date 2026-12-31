@@ -15,6 +15,10 @@ import com.example.backendstack.dto.VoiceInterviewDtos.VoiceFollowUpResponse;
 import com.example.backendstack.dto.VoiceInterviewDtos.VoiceStatusResponse;
 import com.example.backendstack.exception.ApiException;
 import com.example.backendstack.service.VoiceInterviewService;
+import com.example.backendstack.service.InterviewEngineService;
+import com.example.backendstack.repository.AdaptiveInterviewRepository.Recommendation;
+import com.example.backendstack.dto.VoiceInterviewDtos.Rating;
+import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -38,6 +42,19 @@ import java.io.IOException;
 public class VoiceInterviewController {
 
     private final VoiceInterviewService voiceInterviewService;
+
+    private final InterviewEngineService engine;
+
+    @GetMapping("/recommendation")
+    public ApiResponse.SuccessPayload<Recommendation> recommendation() {
+        return ApiResponse.ok(engine.recommendation().orElse(null));
+    }
+
+    @PostMapping("/sessions/{id}/feedback")
+    public ApiResponse.SuccessPayload<Boolean> feedback(@PathVariable UUID id, @RequestBody Rating request) {
+        engine.rate(id, request.rating());
+        return ApiResponse.ok(true);
+    }
 
     @GetMapping("/status")
     public ApiResponse.SuccessPayload<VoiceStatusResponse> status() {

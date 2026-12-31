@@ -88,6 +88,9 @@ public final class VoiceInterviewDtos {
     ) {
     }
 
+    public record Reference(String title, String url) {}
+    public record Rating(String rating) {}
+
     public record VoiceEvaluateResponse(
             int overallScore,
             int accuracy,
@@ -103,6 +106,11 @@ public final class VoiceInterviewDtos {
             List<String> improvements,
             String detailedSummary,
             String refinedSampleAnswer,
+            int application,
+            int reasoning,
+            java.util.Map<String,String> evidence,
+            List<Reference> references,
+            boolean saved,
             String engine,
             String personalityId
     ) {
