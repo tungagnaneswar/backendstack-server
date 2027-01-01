@@ -63,6 +63,7 @@ public class CatalogMapper {
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("siblings", db.parseJson(record.remove("siblings")));
         result.put("problem", record);
         result.put("exercise", exercise);
         return result;

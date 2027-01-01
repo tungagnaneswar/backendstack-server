@@ -87,15 +87,20 @@ public class CatalogRepository {
         return db.queryList("SELECT slug, label FROM practice_tracks ORDER BY position");
     }
 
-    public List<Map<String, Object>> findPracticeProblems() {
-        List<Map<String, Object>> rows = db.queryList(
-                "SELECT " + PROBLEM_SUMMARY_COLS + " " + PUBLISHED_PROBLEM_FROM + " ORDER BY t.position, p.position"
-        );
+    public List<Map<String, Object>> findPracticeProblems(String track) {
+        String sql = "SELECT " + PROBLEM_SUMMARY_COLS + " " + PUBLISHED_PROBLEM_FROM;
+        List<Map<String, Object>> rows = track == null
+                ? db.queryList(sql + " ORDER BY t.position, p.position")
+                : db.queryList(sql + " AND p.track_slug = ? ORDER BY p.position", track);
         rows.forEach(row -> row.put("topics", db.toStringList(row.get("topics"))));
         return rows;
     }
 
     public Optional<Map<String, Object>> findProblem(String trackSlug, String problemId) {
+        // Keep navigation and the open exercise on the same published snapshot.
+        String siblings = """
+                SELECT jsonb_agg(jsonb_build_object('id', p.id, 'title', v.title) ORDER BY p.position)
+                """ + PUBLISHED_PROBLEM_FROM + " AND p.track_slug = ?";
         String sql = "SELECT " + PROBLEM_SUMMARY_COLS + """
                 , v.revision, p.company_url AS "companyUrl", t.label AS "trackLabel",
                   v.task, v.description, v.examples, v.constraints, v.hints, v.solution,
@@ -104,9 +109,9 @@ public class CatalogRepository {
                      'name', name, CASE WHEN v.kind = 'java' THEN 'expression' ELSE 'setup' END, input,
                      'expected', expected) ORDER BY position)
                    FROM practice_cases WHERE problem_id = p.id AND revision = v.revision) AS cases
-                """ + PUBLISHED_PROBLEM_FROM + " AND t.slug = ? AND p.id = ?";
+                """ + ", (" + siblings + ") AS siblings " + PUBLISHED_PROBLEM_FROM + " AND t.slug = ? AND p.id = ?";
 
-        return db.queryOne(sql, trackSlug, problemId).map(mapper::hydrateProblemDetail);
+        return db.queryOne(sql, trackSlug, trackSlug, problemId).map(mapper::hydrateProblemDetail);
     }
 
     public List<Map<String, Object>> findArticles() {

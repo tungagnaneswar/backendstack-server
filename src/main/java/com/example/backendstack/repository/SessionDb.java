@@ -77,6 +77,15 @@ public class SessionDb {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
+    // Single-statement writes still require a session. queryOne already binds it
+    // transactionally, so wrapping that call in inTransaction would bind twice.
+    public Optional<Map<String, Object>> queryOneInSession(String sql, Object... args) {
+        if (SessionContext.current() == null) {
+            throw new IllegalStateException("Missing database session context");
+        }
+        return queryOne(sql, args);
+    }
+
     public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... args) {
         List<T> rows = query(sql, mapper, args);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));

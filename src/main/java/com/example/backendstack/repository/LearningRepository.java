@@ -2,6 +2,7 @@ package com.example.backendstack.repository;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import org.springframework.jdbc.support.SqlArrayValue;
 
 import java.util.List;
 import java.util.Map;
@@ -153,16 +154,14 @@ public class LearningRepository {
     }
 
     public Optional<Integer> saveDraft(UUID userId, String problemId, String code, int version) {
-        List<Map<String, Object>> rows = db.inTransaction(() -> {
-            if (version == 0) {
-                return db.queryList("""
-                        INSERT INTO practice_drafts(user_id, problem_id, code)
-                        SELECT ?, ?, ? WHERE EXISTS (""" + PUBLISHED_PROBLEM_SQL + """
-                        ) ON CONFLICT DO NOTHING
-                        RETURNING lock_version AS version
-                        """, userId, problemId, code, problemId);
-            }
-            return db.queryList("""
+        var row = version == 0
+                ? db.queryOneInSession("""
+                    INSERT INTO practice_drafts(user_id, problem_id, code)
+                    SELECT ?, ?, ? WHERE EXISTS (""" + PUBLISHED_PROBLEM_SQL + """
+                    ) ON CONFLICT DO NOTHING
+                    RETURNING lock_version AS version
+                    """, userId, problemId, code, problemId)
+                : db.queryOneInSession("""
                     UPDATE practice_drafts
                     SET code = ?, updated_at = now(), lock_version = lock_version + 1
                     WHERE user_id = ? AND problem_id = ? AND lock_version = ?
@@ -170,8 +169,7 @@ public class LearningRepository {
                     )
                     RETURNING lock_version AS version
                     """, code, userId, problemId, version, problemId);
-        });
-        return rows.isEmpty() ? Optional.empty() : Optional.of(((Number) rows.get(0).get("version")).intValue());
+        return row.map(r -> ((Number) r.get("version")).intValue());
     }
 
     public boolean recordAttempt(
@@ -185,15 +183,13 @@ public class LearningRepository {
             List<String> statuses,
             boolean interrupted
     ) {
-        List<Map<String, Object>> rows = db.inTransaction(() -> {
-            java.sql.Array statusesArr = db.createArray("text", statuses.toArray());
-            return db.queryList("""
+        return db.queryOneInSession("""
                     WITH eligible AS (
                       SELECT v.problem_id FROM problem_versions v
                       JOIN practice_problems p ON p.id = v.problem_id
                       WHERE p.is_published AND v.problem_id = ? AND v.revision = ? AND v.published_at <= now()
                         AND v.kind IN ('java', 'sql')
-                        AND (? OR (cardinality(?::text[]) > 0 AND cardinality(?::text[]) = (
+                        AND (? OR (? > 0 AND ? = (
                           SELECT count(*) FROM practice_cases c
                           WHERE c.problem_id = ? AND c.revision = ? AND (? = 'submit' OR c.position <= 2))))
                     ), added AS (
@@ -213,12 +209,10 @@ public class LearningRepository {
                       ON CONFLICT DO NOTHING
                     ) SELECT 1 FROM eligible
                     """,
-                    problemId, revision, interrupted, statusesArr, statusesArr,
+                    problemId, revision, interrupted, statuses.size(), statuses.size(),
                     problemId, revision, mode,
                     userId, revision, requestId, mode, outcome, duration,
-                    statusesArr);
-        });
-        return !rows.isEmpty();
+                    new SqlArrayValue("text", statuses.toArray())).isPresent();
     }
 
     public List<Map<String, Object>> findPublishedQuizzes(UUID userId) {

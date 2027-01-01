@@ -6,6 +6,7 @@ import com.example.backendstack.service.CatalogService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -40,8 +41,8 @@ public class CatalogController {
     }
 
     @GetMapping("/practice")
-    public ApiResponse.SuccessPayload<List<Map<String, Object>>> practice() {
-        return ApiResponse.ok(catalogService.getPracticeProblems());
+    public ApiResponse.SuccessPayload<List<Map<String, Object>>> practice(@RequestParam(required = false) String track) {
+        return ApiResponse.ok(catalogService.getPracticeProblems(track));
     }
 
     @GetMapping("/practice/{track}/{id}")

@@ -30,8 +30,8 @@ public class CatalogService {
         return catalogRepository.findTracks();
     }
 
-    public List<Map<String, Object>> getPracticeProblems() {
-        return catalogRepository.findPracticeProblems();
+    public List<Map<String, Object>> getPracticeProblems(String track) {
+        return catalogRepository.findPracticeProblems(track);
     }
 
     public Map<String, Object> getProblem(String trackSlug, String problemId) {
